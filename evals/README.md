@@ -68,7 +68,9 @@ rules are skipped in such a session. A real session has the rule in front of it 
 into the copy's `prompt.md` as `append_system_prompt`, under the line Claude Code puts above a rule it loads. That is
 a stand-in, at the end of the system prompt and not among the project's instructions. The replay therefore measures
 four things: Claude Code alone, with the rule's text, with the plugin, and with both. It never measures a
-`CLAUDE.md`, a long session, or a real compaction; the third case's summary is a paragraph in the prompt.
+`CLAUDE.md`, a long session, or a real compaction; the third case's summary is a paragraph in the prompt. So it
+cannot play bowline's three reminders about decisions: the first needs a reply before the person's message, and the
+other two a real compaction. They were tried by hand on headless sessions, as `plugin/docs/decisions.md` says.
 
 The check that a session went back to the files before it answered reads the session's trace for the Read tool or
 the Grep tool. At first it counted the Read tool only, and two sessions that found the records with a search failed

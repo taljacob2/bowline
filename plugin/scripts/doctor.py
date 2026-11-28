@@ -491,32 +491,7 @@ def hook_input():
     return {}
 
 
-def hook_facts(wait=0.5):
-    """What a hook's JSON on standard input says, or {} when there is none within a moment. Read from the descriptor in
-    a thread of its own, so that a standard input nobody closes cannot hold a session's start."""
-    box = []
-
-    def read():
-        try:
-            data = b""
-            while True:
-                piece = os.read(0, 65536)
-                if not piece:
-                    break
-                data += piece
-            box.append(json.loads(data.decode("utf-8", "replace")))
-        except Exception:  # noqa: BLE001 - no JSON, no facts
-            pass
-
-    try:
-        if sys.stdin is None or sys.stdin.isatty():
-            return {}
-    except Exception:  # noqa: BLE001
-        return {}
-    thread = threading.Thread(target=read, daemon=True)
-    thread.start()
-    thread.join(wait)
-    return box[0] if box and isinstance(box[0], dict) else {}
+hook_facts = common.hook_facts
 
 
 # How many worktrees with a link a session's start names one by one; the report names every one.
@@ -588,10 +563,30 @@ def arrived_line(root, watch, transcript):
             f"has your subject or your files, work with it as a team: /bowline:collaborate. {DECIDED_HERE}"), True
 
 
+def asked_question(facts, pending, workspace, roots, watch_path):
+    """The first of the decisions' reminders, carried by these two hooks so that no further program starts at every
+    prompt. After a reply (pending false): records whether it put a question to the person with a recommendation.
+    Before a prompt (pending true): the line for Claude, once per such question, or None. The records sit beside the
+    watch record, one file per session. A record that cannot be read or written costs the reminder, never the hook."""
+    try:
+        config = common.load_config(workspace or roots[0])
+        folder = os.path.join(os.path.dirname(watch_path), "asked")
+        session = str(facts.get("session_id") or "")
+        if pending:
+            return decisions.answer_line(folder, session, config)
+        message = facts.get("last_assistant_message")
+        if isinstance(message, str):
+            decisions.note_question(folder, session, crew.question_in(message), message, config)
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
 def do_watch(options):
     """The Stop hook (--watch) and the UserPromptSubmit hook (--pending). Prints nothing when there is nothing new.
     After a reply that ends with a question to the person, the crew records that the session waits for them; before
-    the person's next prompt in that session it takes that back."""
+    the person's next prompt in that session it takes that back. When such a reply also held a recommendation, the
+    prompt that follows gets the first of the decisions' reminders, said first (asked_question)."""
     facts = hook_input()
     try:
         crew.clear_asks(facts) if options.pending else crew.note_reply(facts)
@@ -602,8 +597,12 @@ def do_watch(options):
     if not roots:
         return 0
     path = watch_file(workspace, roots)
+    answer = asked_question(facts, options.pending, workspace, roots, path)
     watch = load_watch(path)
     if options.pending:
+        # First: it is about the message that just arrived, and the rest is about the repository.
+        if answer:
+            print(answer)
         if watch and watch["pending"]:
             print("bowline found this during the session, after the last reply; tell the person in a sentence and name the skill that fixes it:")
             for line in watch["pending"]:

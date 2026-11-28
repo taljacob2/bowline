@@ -5,7 +5,8 @@ bowline measures a repository against limits that are Claude Code's, not bowline
 files change together and the changelog says so.
 
 Checked against the Claude Code documentation on **2026-11-14**; the three rows about a hook after a tool call, a
-hook's `if` field and what every hook receives were read on **2026-11-21**. Each row says whether the documentation
+hook's `if` field and what every hook receives were read on **2026-11-21**, and the two about a compaction's hooks
+on **2026-11-28**. Each row says whether the documentation
 states it or whether it was observed on a machine.
 
 | Fact | Value | Documented or observed | Source |
@@ -28,6 +29,9 @@ states it or whether it was observed on a machine.
 | Memory is not backed up and cannot be shared by a checked-in setting | `autoMemoryDirectory` is ignored in a checked-in `.claude/settings.json` "for security" | Documented | settings-reference.md |
 | Compaction when the context fills | the conversation is replaced by a structured summary as the context nears the model's limit; `/compact [focus]` does it by hand; a "Compact Instructions" section in `CLAUDE.md` tells the summary what to keep | Documented | context-window.md, how-claude-code-works.md |
 | Compaction while idle | on by default (`idleCompaction`): a conversation that has reached 200,000 tokens and has been quiet for about an hour is summarized before the next message | Documented | settings-reference.md |
+| A session's start after a compaction | SessionStart runs again with `source` `compact` in its input, and a SessionStart hook's `matcher` picks the sources it runs for: `startup`, `resume`, `clear`, `compact`, `fork`; its plain stdout reaches Claude after the summary | Documented, read 2026-11-28; observed with Claude Code 2.1.330 on Windows: a hook with the matcher `compact` spoke after `/compact` and its words reached Claude in the next request; it said nothing at a start or a resume, which does not prove the matcher, because bowline's hook also reads the source itself | hooks.md |
+| What a PreCompact hook can give the summary | "your stdout becomes instructions for the compaction summary"; its matcher picks `manual` or `auto`; exit code 2 or `decision: block` blocks the compaction; a hook's plain stdout is capped at 10,000 characters | Documented, read 2026-11-28; observed with Claude Code 2.1.330: the summary followed the words of two PreCompact hooks together with the argument of `/compact` and the repository's Compact Instructions, and the line "Compacted" that the person sees lists each PreCompact hook with its words | hooks.md |
+| A hook before a prompt and `/compact` | `/compact` runs no UserPromptSubmit hook: what such a hook would say at the next prompt is said at the first message after the compaction | Observed with Claude Code 2.1.330, 2026-11-28 | |
 | What survives a compaction from disk | the root `CLAUDE.md`, unscoped rules, the memory index and skill bodies (to a cap) are re-injected; nested `CLAUDE.md` files and scoped rules only when their trigger file is read again | Documented | context-window.md |
 | A plugin can ship skills, hooks, agents and scripts, but not a `CLAUDE.md` or rules | "A `CLAUDE.md` at the plugin root isn't loaded as context" | Documented | plugins-reference.md |
 | A headless session, which autosplit's worker starts | `claude -p` prints the answer and exits; `--permission-mode acceptEdits` accepts file edits in the working folder; `--permission-prompts none` denies anything that would ask a person; `--allowedTools` lists what may run without asking; `--max-budget-usd` caps the spend; `--output-format json` ends with one object carrying `total_cost_usd`, `num_turns`, `session_id`, `is_error` and, on an error, `subtype` and `errors` | Documented; the flags and the result observed with Claude Code 2.1.319, and a session started from inside another session's hook environment | headless.md |

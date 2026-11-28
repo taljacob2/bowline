@@ -30,6 +30,18 @@ makes the edit with the person.
 This module also gives the doctor its two findings about decisions (findings), and a session's start its sentence for
 a repository without the section (start_line).
 
+And it holds three reminders, each a hook that warns and never blocks; decisions.remind false turns all three off:
+
+    python -I scripts/decisions.py after-compact [--hook]
+    python -I scripts/decisions.py before-compact [--hook]
+
+When the person's answer arrives after a reply that ended with a question to them and held a recommendation, Claude
+is told, once per question, to record the decision if the answer decides it and to read the records again if not;
+the doctor's hooks after a reply and before a prompt carry it (note_question, answer_line). after-compact is a
+SessionStart hook with the matcher compact: Claude is told to work a recommendation that a summary holds out again
+from its record before repeating it. before-compact is a PreCompact hook, whose standard output Claude Code gives the
+summary as instructions: an open question keeps its choices, their reasons and what was read for it.
+
 The files are found by git grep, over the files git tracks and the ones it would add, and only those that hold every
 word are read. The documents are searched first and the tests and the code after them, because on a disk that was not
 read lately the search of every file can take a minute or more: on the first repository it was measured on, about 80
@@ -40,6 +52,8 @@ Exit codes: 0 when the search ran, whatever it found; 2 when the script could no
 
 import argparse
 import concurrent.futures
+import hashlib
+import json
 import os
 import re
 import subprocess
@@ -386,6 +400,149 @@ def start_line(root, config):
     return WITHOUT_THE_SECTION + (OFFER_THE_SECTION if common.writes_allowed(root) else "")
 
 
+# The reminders. Three short lines for Claude at the moments a decision is most often lost late in a long session, each
+# from a hook that warns and never blocks: when the person's answer arrives after a reply that put a question to them
+# with a recommendation; after a compaction, when a summary holds a recommendation without its evidence; and before
+# one, as words for the summary. Each opens with what to do, because in the trials of the sentence at a session's
+# start a sentence that opened with the action was followed far more often than one that described the situation.
+# decisions.remind false turns all three off.
+
+ANSWER_LINE = (
+    "bowline: if this message decides the question your last reply put to the person with a recommendation, record "
+    "the decision where this repository records decisions, in the person's own words and with the sentence they "
+    "approved. If it leaves the question open or asks why, read the records again before you answer, as "
+    "/bowline:decide says, and do not repeat the recommendation from your notes or from a summary.")
+AFTER_COMPACT_LINE = (
+    "bowline: before you repeat to the person a recommendation or a decision that this summary holds, or act on one, "
+    "open its record and the files it rests on again in that turn and work the question out from what they say, as "
+    "/bowline:decide says. The quotes in a summary are not a reading: say which files you opened, and never that you "
+    "read one you did not open. This conversation was just replaced by a summary, and a recommendation in a summary "
+    "is a conclusion without its evidence.")
+# The same words as the Compact Instructions of bowline's template, so that a repository whose section is older, or
+# that has none, gets them too; a repository that has them gets them twice, which costs the summary nothing it keeps.
+SUMMARY_WORDS = (
+    "When you summarize this conversation, keep every decision the user made in it, in the user's own words where they "
+    "gave a rule, and every question still open to them. For an open question, keep each choice with its reason, the "
+    "records and files that were read for it with their paths, and what was not checked. Never keep a recommendation "
+    "without its reasons, and mark an inference as Claude's, not the user's.")
+# How many questions of one session are remembered as told, and how long a session's record is kept.
+TOLD_KEPT = 20
+ASKED_DAYS = 14
+
+
+def reminding(config):
+    return settings(config).get("remind") is not False
+
+
+def recommends(text, config):
+    """Whether a reply holds a recommendation, by decisions.recommends: "I recommend", "my pick", "(Recommended)" and
+    the like. An empty pattern, or one that is not a valid regular expression, finds none."""
+    pattern = settings(config).get("recommends")
+    if not pattern or not isinstance(text, str):
+        return False
+    try:
+        return re.search(pattern, text, re.IGNORECASE) is not None
+    except re.error:
+        return False
+
+
+def asked_file(folder, session):
+    return os.path.join(folder, re.sub(r"[^A-Za-z0-9_-]", "-", session)[:100] + ".json")
+
+
+def read_asked(path):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return None
+
+
+def write_asked(folder, path, record):
+    """Writes one session's record and removes the records of sessions that have asked nothing for ASKED_DAYS days."""
+    os.makedirs(folder, exist_ok=True)
+    temp = path + ".tmp"
+    with open(temp, "w", encoding="utf-8", newline="\n") as handle:
+        json.dump(record, handle)
+        handle.write("\n")
+    common.replace_file(temp, path)
+    old = time.time() - ASKED_DAYS * 86400
+    for name in os.listdir(folder):
+        other = os.path.join(folder, name)
+        try:
+            if other != path and name.endswith(".json") and os.path.getmtime(other) < old:
+                os.remove(other)
+        except OSError:
+            pass
+
+
+def question_key(words):
+    return hashlib.sha1(" ".join(words.split()).lower().encode("utf-8")).hexdigest()[:16]
+
+
+def note_question(folder, session, question, message, config):
+    """For the Stop hook: when the reply that just ended puts a question to the person (question, its last sentence,
+    or None) and holds a recommendation, record it for the session's next prompt, unless that question was already
+    told once; otherwise take back what an earlier reply recorded. Only a key made from the question's words is
+    kept, one small file per session under folder, so two sessions never write one file. Writes nothing for a
+    session that never asked such a question."""
+    if not session or not reminding(config):
+        return
+    path = asked_file(folder, session)
+    record = read_asked(path)
+    told = list((record or {}).get("told") or [])
+    key = question_key(question) if question else None
+    pending = key if key and key not in told and recommends(message, config) else None
+    if pending is None and (record is None or not record.get("open")):
+        return
+    write_asked(folder, path, {"open": pending, "told": told})
+
+
+def answer_line(folder, session, config):
+    """For the hook before a prompt: the reminder when this session's last reply put a question to the person with a
+    recommendation, or None. Said once per question: the question is then marked told, and the same words asked
+    again later in the session are not reminded of again."""
+    if not session or not reminding(config):
+        return None
+    path = asked_file(folder, session)
+    record = read_asked(path)
+    if not record or not record.get("open"):
+        return None
+    told = (list(record.get("told") or []) + [record["open"]])[-TOLD_KEPT:]
+    write_asked(folder, path, {"open": None, "told": told})
+    return ANSWER_LINE
+
+
+def config_at(start):
+    """The settings where a hook runs: its repository's, or its folder of repositories', or None outside both."""
+    workspace, roots = common.roots_for(start or os.getcwd())
+    if not roots and not workspace:
+        return None
+    return common.load_config(workspace or roots[0])
+
+
+def compact_hook(command, hook):
+    """after-compact and before-compact. As a hook (--hook): after-compact speaks only when Claude Code says the
+    session starts again after a compaction (source "compact"), so that a version of Claude Code that ran it at every
+    start would not repeat it there; before-compact prints the words for the summary, which a PreCompact hook's
+    standard output gives. Outside a repository, or with decisions.remind false, nothing. Without --hook, each prints
+    its words for a person to read. Always exit 0."""
+    if not hook:
+        print(AFTER_COMPACT_LINE if command == "after-compact" else SUMMARY_WORDS)
+        return 0
+    try:
+        facts = common.hook_facts()
+        if command == "after-compact" and facts.get("source") != "compact":
+            return 0
+        config = config_at(facts.get("cwd"))
+        if config is not None and reminding(config):
+            print(AFTER_COMPACT_LINE if command == "after-compact" else SUMMARY_WORDS)
+    except Exception:  # noqa: BLE001 - a hook must never fail a session's start or a compaction
+        pass
+    return 0
+
+
 def show_section(root, config):
     """What `section` prints: whether the repository has the section, and if not, where it goes, what it costs
     against the rules every session loads, the bullet of the earlier starter rule that it replaces, and the text."""
@@ -623,10 +780,18 @@ def main(argv=None):
                                                    "where it goes, what it costs, and its text")
     for command in (find, records, section):
         command.add_argument("--repo", help="a path inside the repository (default: the current folder)")
+    after = commands.add_parser("after-compact", help="the line Claude gets when a session starts again after a "
+                                                      "compaction (a SessionStart hook with the matcher compact)")
+    before = commands.add_parser("before-compact", help="the words a summary is given before a compaction (a "
+                                                        "PreCompact hook)")
+    for command in (after, before):
+        command.add_argument("--hook", action="store_true", help="read the hook's JSON on standard input; never fail")
     options = parser.parse_args(argv)
     if not options.command:
         parser.print_help()
         return 2
+    if options.command in ("after-compact", "before-compact"):
+        return compact_hook(options.command, options.hook)
     root = root_or_exit(options.repo)
     config = common.load_config(root)
     if options.command == "section":

@@ -314,6 +314,34 @@ def defaults_path():
     sys.exit(2)
 
 
+def hook_facts(wait=0.5):
+    """What a hook's JSON on standard input says, or {} when there is none within a moment. Read from the descriptor in
+    a thread of its own, so that a standard input nobody closes cannot hold a session's start or a compaction."""
+    box = []
+
+    def read():
+        try:
+            data = b""
+            while True:
+                piece = os.read(0, 65536)
+                if not piece:
+                    break
+                data += piece
+            box.append(json.loads(data.decode("utf-8", "replace")))
+        except Exception:  # noqa: BLE001 - no JSON, no facts
+            pass
+
+    try:
+        if sys.stdin is None or sys.stdin.isatty():
+            return {}
+    except Exception:  # noqa: BLE001
+        return {}
+    thread = threading.Thread(target=read, daemon=True)
+    thread.start()
+    thread.join(wait)
+    return box[0] if box and isinstance(box[0], dict) else {}
+
+
 def load_config(root):
     """The plugin's defaults, with the repository's .claude/bowline.json laid over them when it exists. A repository that
     sits in a folder of repositories gets that folder's .claude/bowline.json laid in between, as the layer they share."""

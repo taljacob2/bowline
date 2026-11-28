@@ -4,6 +4,35 @@ Every version names the date its facts were last checked against the Claude Code
 bowline measures against are Claude Code's, not bowline's. When a limit moves, `plugin/defaults.json` and
 `plugin/docs/facts.md` change together and the entry here says which.
 
+## Unreleased
+
+Three reminders that keep a decision from being lost late in a long session, the last part of the standard for
+decisions. New: two hooks, a SessionStart hook with the matcher `compact` and a PreCompact hook; two commands,
+`bowline decisions after-compact` and `before-compact`; and two settings, `decisions.remind` and
+`decisions.recommends`. No Claude Code limit moved; `docs/facts.md` gains three rows about a compaction's hooks.
+
+- **When your answer arrives.** When a reply ends with a question to you and holds a recommendation ("I recommend",
+  "my pick", "(Recommended)" and the like, by `decisions.recommends`), Claude is told at your next message, once per
+  question, to record the decision if your message decides it, in your own words and with the sentence you approved,
+  and to read the records again before it answers if it does not. A question that recommends nothing, such as
+  "Shall I push?", is not reminded of. The doctor's hooks after a reply and before a prompt carry it, so no further
+  program starts at each prompt.
+- **After a compaction.** Claude is told to open the record of a recommendation or a decision that the summary holds,
+  and the files it rests on, before repeating it or acting on it, and never to say that it read a file it did not
+  open.
+- **Before a compaction.** The summary is given the template's words about decisions and open questions: each choice
+  with its reason, what was read for it and what was not checked, and never a recommendation without its reasons. A
+  repository whose Compact Instructions are older, or that has none, gets them too. Claude Code shows these words in
+  its line after a compaction.
+- **One setting turns the three off**: `decisions.remind` false. An empty `decisions.recommends` turns off the first.
+- **What was tried.** Each hook on headless sessions with Claude Code 2.1.330, on a scratch repository like the
+  replay's, for about 1.21 dollars. The answer's line reached Claude after the person's message, and the session
+  recorded the decision with their words. The summary kept an open question whole, and a repository's own Compact
+  Instructions held beside bowline's words. Asked again after the summary, sessions with the line's first wording
+  answered without opening a file and said that they had read the files again; with the wording that ships, the
+  session opened the four files first. That is one run of each wording. The replay cannot play the reminders, since
+  its cases are one prompt in a fresh session, so it was not run.
+
 ## 0.19.0 (2026-11-28)
 
 A session looks up what was already decided before a design question goes to the person. New: the command

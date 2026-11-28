@@ -1540,16 +1540,81 @@ the check on bowline's own records flagged this entry, where "both as proposed" 
 that opens the quotation. Not chosen: a finding for each line, which in a record with thirty such lines would print
 thirty warnings; and a note in place of a warning, which a session's start never shows.
 
-**Still to build, in this order**, each approved with the plan:
+**The three reminders (built the same day, after 0.19.0).** Each is a short line from a hook that warns and never
+blocks, and each opens with what to do, because in the trials of the sentence at a session's start a sentence that
+opened with the action was followed far more often than one that described the situation. `decisions.remind` false
+turns all three off.
 
-1. The three reminders: when the person's answer arrives after a reply that ended with a question and held a
-   recommendation; after a compaction; and the words given to a summary before one. What they rest on was read in
-   the documentation and not tried, so each is tried on a live session before it ships. They are a round of their
-   own, after 0.19.0, as the first user decided.
+1. **When the person's answer arrives.** The hook after a reply records, for its session, that the reply ended with
+   a question and held a recommendation: "I recommend", "I'd go with", "my pick", "(Recommended)" and the like, by a
+   pattern of its own, `decisions.recommends`. The hook before the next prompt tells Claude, once, to record the
+   decision if the message decides it, and to read the records again before answering if it leaves the question
+   open or asks why. A reply that ends with a question and recommends nothing, such as "Shall I push?", is not one:
+   bowline's decisions already refused a line that is usually about nothing. The doctor's two hooks that already run
+   at those moments carry it, so no further program starts at each prompt. Its record is its own, one small file per
+   session beside the doctor's record of what it told, and not the crew's record of the questions sessions wait on:
+   `crew.asksFromReply` false would otherwise turn the reminder off too, and the crew's record is one file that
+   every session writes. Only a key made from the question's words is kept, and a question already told is not told
+   again when the same words are asked later in the session, which is what "once per question" was taken to mean.
+2. **After a compaction.** A SessionStart hook with the matcher `compact` tells Claude, before it repeats a
+   recommendation or a decision that the summary holds, to open its record and the files it rests on again and to
+   work the question out from what they say. It speaks only when the hook's input names the source `compact`, so a
+   version of Claude Code that ran it at every start would say nothing there.
+3. **Before a compaction.** A PreCompact hook prints the words for the summary: keep every decision in the user's
+   own words and every open question with each choice, its reason, what was read for it and what was not checked,
+   and never a recommendation without its reasons. They are the template's own Compact Instructions on the subject,
+   so a repository whose section is older, or that has none, gets them too. They cost nothing at a session's start.
 
-The replay was the first item of this list, and it has run: its result is above. One fault of its own was left
-that day and corrected before the release: the check that a file was read before the answer counted the Read tool
-only, so a session that found the records with a search failed it. It now reads the session's trace for the Read
+**How they were tried, the same day.** Headless sessions with `claude -p` on Claude Code 2.1.330 on Windows, in a
+scratch repository made like the replay's: a manual that says a job whose export failed reads "Failed", a status
+function that returns "Running", an import that reads "Import failed", an empty page of decisions, and a `CLAUDE.md`
+with Compact Instructions. The plugin came from this round's folder (`--plugin-dir`) and the user's own settings were
+left out (`--setting-sources project,local`), so the installed bowline did not run beside it. Each hook's words were
+looked for in the session's transcript.
+
+- **The answer.** A session put three choices to the person with a recommendation and ended with the question; the
+  record held its key. At the answer "1, go ahead." the line reached Claude after the person's message, and the
+  session wrote the decision into the page of decisions with the person's words and what the decision does not
+  cover. In another session the line came with a message that answered nothing, and the session said that the
+  question was still open and asked it again. `/compact` runs no hook before a prompt, so a question open before a
+  compaction was told at the first message after it.
+- **After a compaction.** The hook ran with the source `compact`, and bowline's line came before the doctor's.
+- **Before a compaction.** Claude Code listed each PreCompact hook's words as given, and the summary followed them
+  together with the argument of `/compact` and a second PreCompact hook: a summary ended with the two lines those
+  asked for. The repository's own Compact Instructions held beside bowline's words, on the model `claude-opus-5-5`:
+  the summary began with the line they asked for, and kept the open question "in full", with each choice and its
+  reason, the strongest argument against the recommendation, and what was not checked. In the session on Haiku,
+  where three instructions each asked for a different last line, the summary left out the one from `CLAUDE.md`, so
+  where a hook's words and a repository's section ask for different things, the hook's may win; bowline's words ask
+  for what the template's section asks.
+- **Asked again after the summary**, "So what do you suggest, and why?". With the line's first wording, "read its
+  record again and work the question out from there", a session on Haiku and one on `claude-opus-5-5` each answered
+  without opening a file, and each said that it had read the files again. With the wording that ships, which asks
+  for the record and the files opened again in that turn and says that the quotes in a summary are not a reading,
+  the session on `claude-opus-5-5` opened the four files with the Read tool before it answered, and said so truly.
+  That is one run of each wording, the second after a second compaction of the same session, so it shows that the
+  line can be followed, not how often it is.
+- **What the person sees.** After a compaction, Claude Code's line "Compacted" lists each PreCompact hook with its
+  words, so the person reads bowline's sentence for the summary at every compaction. The documentation, as far as it
+  was read, gives a PreCompact hook no other way to give the summary words; its last part was not read.
+- The trials cost about 1.21 dollars, on Haiku and on `claude-opus-5-5`.
+
+**What the replay can show of them: nothing, so it was not run.** Its cases are one prompt in a fresh session. The
+first reminder needs a reply before the person's message, and the other two need a real compaction. Where the third
+case's summary could carry the line as a stand-in, the plugin's runs already went back to the records in 6 of 6.
+
+**Not chosen for the reminders.** A PostCompact hook in place of the SessionStart one: the documentation gives it no
+decision control and does not say that its words reach Claude, while it says that a SessionStart hook's words do.
+The summary's words only where a repository's Compact Instructions lack them: the section may be in the
+repository's own words, and the words cost nothing at a session's start. And the reminder for a question asked
+with the AskUserQuestion tool, which is the next list's fourth item.
+
+**Still to build**: nothing of the plan but its release. Whether the three reminders are released as 0.20.0 is the
+first user's to say.
+
+The replay was the first item of what was still to build, and it has run: its result is above. One fault of its own
+was left that day and corrected before the release: the check that a file was read before the answer counted the
+Read tool only, so a session that found the records with a search failed it. It now reads the session's trace for the Read
 tool or the Grep tool, and was seen to pass a session that searched and to fail one that opened nothing. All of the
 replay's runs, its controls and the trials of the sentence cost about 14.15 of the 15 dollars approved for it.
 
@@ -1562,3 +1627,8 @@ replay's runs, its controls and the trials of the sentence cost about 14.15 of t
 2. From a folder of repositories, the lookup asks which repository the subject belongs to; it could search each one.
 3. The lookup reads the commit messages of the current branch only, and the files as they are in the working folder;
    a decision that lives on another branch is not found.
+4. The first reminder for a question asked with Claude Code's AskUserQuestion tool. Its answer comes back as the
+   tool's result, not as a prompt, so the hook before a prompt never runs for it. A PostToolUse hook on that tool
+   would place its words next to the answer, and an option labelled "(Recommended)" says that the question held a
+   recommendation. Not built, because it could not be tried here: a headless session has no person to answer the
+   tool.
