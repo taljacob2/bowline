@@ -4,7 +4,7 @@ Every version names the date its facts were last checked against the Claude Code
 bowline measures against are Claude Code's, not bowline's. When a limit moves, `plugin/defaults.json` and
 `plugin/docs/facts.md` change together and the entry here says which.
 
-## Unreleased
+## 0.20.0 (2026-11-29)
 
 Three reminders that keep a decision from being lost late in a long session, the last part of the standard for
 decisions. New: two hooks, a SessionStart hook with the matcher `compact` and a PreCompact hook; two commands,

@@ -1609,8 +1609,8 @@ The summary's words only where a repository's Compact Instructions lack them: th
 repository's own words, and the words cost nothing at a session's start. And the reminder for a question asked
 with the AskUserQuestion tool, which is the next list's fourth item.
 
-**Still to build**: nothing of the plan but its release. Whether the three reminders are released as 0.20.0 is the
-first user's to say.
+**Still to build**: nothing of the plan. The first user approved the release on 2026-11-29 ("Yes, release 0.20.0"),
+and the three reminders shipped as 0.20.0 that day.
 
 The replay was the first item of what was still to build, and it has run: its result is above. One fault of its own
 was left that day and corrected before the release: the check that a file was read before the answer counted the
