@@ -113,6 +113,83 @@ class LookTests(ScratchRepo):
                                            "quiet": 2, "broken": 0})
         self.assertTrue(model["sessionsListed"])
 
+    def rows(self, **done):
+        """The four sessions of setUp, the done session's row changed by done."""
+        now = int(time.time() * 1000)
+        return [dict({"sessionId": "sess-" + name, "cwd": os.path.realpath(self.trees[name]), "kind": "interactive",
+                      "name": "the " + name + " session", "pid": NO_PROCESS + i,
+                      "status": "busy" if name == "busy" else "idle", "startedAt": now}, **(done if name == "done" else {}))
+                for i, name in enumerate(("asking", "busy", "holding", "done"))]
+
+    def test_a_session_that_waits_in_its_own_window_waits_for_the_person(self):
+        # As Claude Code 2.1.330 lists a session with a question open in its own dialog (AskUserQuestion). On
+        # 2026-11-30 the look put such a session, waiting for eleven hours, under IDLE, HOLDING NOTHING.
+        self.agents(*self.rows(status="waiting", waitingFor="input needed"))
+        code, out, err = self.crew()
+        self.assertEqual(code, 0, out + err)
+        assert_lines_fit(self, out)
+        text = " ".join(out.split())
+        self.assertIn("6 worktrees and 4 sessions: 2 wait for you, 1 at work, 1 idle, 2 quiet.", text)
+        self.assertIn("done: a session waits for your answer in its own window", text)
+        self.assertIn('session "the done session": waits for your answer in its own window (Claude Code says '
+                      '"input needed")', text)
+        self.assertLess(text.find("WAITS FOR YOU"), text.find("done: a session waits"))
+        self.assertLess(text.find("done: a session waits"), text.find("AT WORK"))
+        self.assertNotIn('done: "the done session"', text)                     # not among the idle ones
+        code, out, err = self.crew("--json")
+        self.assertEqual(code, 0, out + err)
+        model = json.loads(out)
+        done = next(tree for tree in model["worktrees"] if tree["display"] == "done")
+        self.assertEqual((done["group"], done["reason"]), ("waits", "waiting"))
+        self.assertEqual((done["sessions"][0]["status"], done["sessions"][0]["waitingFor"]), ("waiting", "input needed"))
+        self.assertEqual((model["counts"]["waits"], model["counts"]["idle"]), (2, 1))
+        # It comes before a worktree that waits only because it holds work not committed.
+        self.assertLess([tree["display"] for tree in model["worktrees"]].index("done"),
+                        [tree["display"] for tree in model["worktrees"]].index("holding"))
+
+    def test_a_state_the_look_does_not_know_waits_for_the_person_by_its_own_word(self):
+        self.agents(*self.rows(status="paused"))
+        code, out, err = self.crew()
+        self.assertEqual(code, 0, out + err)
+        text = " ".join(out.split())
+        self.assertIn('done: Claude Code lists a session as "paused", which this look does not know', text)
+        self.assertIn('session "the done session": Claude Code lists it as "paused", a state this look does not know, '
+                      "so it is counted as waiting for you", text)
+        self.assertIn("2 wait for you, 1 at work, 1 idle, 2 quiet.", text)
+
+    def test_each_thing_claude_code_says_a_session_waits_on_has_plain_words(self):
+        now = time.time()
+        for waits, words in (("input needed", "your answer"), ("permission prompt", "your permission"),
+                             ("sandbox request", "your permission"), ("worker request", "your permission"),
+                             ("goal proposal", "your permission"), ("dialog open", "you"), ("a new reason", "you")):
+            session = {"status": "waiting", "waitingFor": waits, "wrote": now - 11 * 3600, "kind": "interactive"}
+            self.assertEqual(crew.plain_state(session, now), f'waits for {words} in its own window, for 11 hours '
+                                                             f'(Claude Code says "{waits}")')
+        self.assertEqual(crew.plain_state({"status": "waiting", "waitingFor": None, "wrote": None}, now),
+                         "waits for you in its own window")
+        # A background session whose process waits is listed as blocked, with what it waits on.
+        trees = crew.worktrees(self.repo)
+        here = crew.same(self.trees["done"])
+        row = {"sessionId": "sess-job", "cwd": self.trees["done"], "kind": "background", "pid": NO_PROCESS}
+        listed = lambda **more: crew.sessions_by_tree(trees, [dict(row, **more)])[here][0]  # noqa: E731
+        job = listed(status="waiting", waitingFor="permission prompt", state="blocked")
+        self.assertEqual((job["status"], job["waitingFor"]), ("blocked", "permission prompt"))
+        self.assertEqual(crew.plain_state(job, now), 'blocked in the background (Claude Code says "permission prompt")')
+        # A background job's state stands for a status its row does not give: working is at work, the others ended.
+        self.assertEqual([listed(state=state)["status"] for state in ("working", "done", "failed", "stopped")],
+                         ["busy", "idle", "idle", "idle"])
+        self.assertEqual(listed(status="idle", state="working")["status"], "idle")      # its process's status wins
+        offline = listed(pid=None, state="working")
+        self.assertEqual((offline["status"], offline["was"], offline["waitingFor"]), ("offline", "working", None))
+        # Claude Code's own record of a running process says the same, and "shell" while a background task runs.
+        self.assertEqual([crew.record_status(status) for status in ("busy", "idle", "waiting", "shell", None, "paused")],
+                         ["busy", "idle", "waiting", "busy", "unknown", "paused"])
+        # Two sessions that wait in one worktree are counted.
+        item = {"reason": "waiting", "sessions": [{"status": "waiting", "waitingFor": "input needed"},
+                                                  {"status": "waiting", "waitingFor": "permission prompt"}]}
+        self.assertEqual(crew.reason_words(item, {"at": now, "base": "origin/main"}),
+                         "2 sessions wait for you, each in its own window")
+
     def test_a_reply_that_ends_with_a_question_waits_for_the_person_until_the_next_prompt(self):
         stop = {"hook_event_name": "Stop", "session_id": "sess-done", "cwd": self.trees["done"],
                 "last_assistant_message": "The parser is built and its tests pass.\n\n**Shall I push it to main?**\n"}

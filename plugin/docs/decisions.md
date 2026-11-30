@@ -872,7 +872,8 @@ Reading the transcript for the last reply: the hook is given the reply, and the 
    the screen.
 2. A session can also ask through Claude Code's own question dialog, which does not end the reply, so the hook after
    a reply does not see it. What `claude agents` lists for a session waiting in that dialog was not checked; if it is
-   "busy", the look should learn to tell it apart.
+   "busy", the look should learn to tell it apart. (2026-11-30: it is "waiting", and the look now tells it apart; see
+   that day's entry, "a session that waits in its own window waits for the person".)
 
 ## 2026-11-21: which worktrees may go, and an order for pushes
 
@@ -1632,3 +1633,59 @@ replay's runs, its controls and the trials of the sentence cost about 14.15 of t
    would place its words next to the answer, and an option labelled "(Recommended)" says that the question held a
    recommendation. Not built, because it could not be tried here: a headless session has no person to answer the
    tool.
+
+## 2026-11-30: a session that waits in its own window waits for the person
+
+**The question.** In the first user's safe-simulator repository, a session asked a question with Claude Code's
+AskUserQuestion tool at 09:11, and the question was still open eleven hours later. `claude agents --json` listed it
+as `"status": "waiting", "waitingFor": "input needed"`. The look knew only busy, idle and blocked, so `waiting` fell
+through to idle, and the look put the session's worktree under IDLE, HOLDING NOTHING. The person relies on WAITS FOR
+YOU, often from a phone, to learn which sessions need an answer, so they were never told. This is the second item
+left for later on 2026-11-21, which had guessed the dialog might be listed as busy.
+
+**What Claude Code says, read in its own code.** The values were read in the code that Claude Code 2.1.330 ships,
+not guessed from one listing. `claude agents --json` gives a session's status as busy, idle or waiting, and turns
+every other word of its own record into busy. It gives waitingFor only with waiting. waitingFor is "input needed" (a
+question in the session's own dialog, or one an MCP server asks), "permission prompt" (a tool waits for a yes),
+"sandbox request" (a sandboxed command asks for the network), "worker request" (a worker asks for a permission),
+"goal proposal" (Claude proposed a goal for the session) or "dialog open" (any other dialog). Claude Code itself
+sorts the first, and the four that follow it, into a question and permissions. A background job's row also has a
+state: working, blocked (blocked too when its process waits), done, failed or stopped. Claude Code's own record of a
+running process, which the look reads for a session its list leaves out, holds the same status and waitingFor, and
+"shell" while the turn has ended but a background task of the session still runs. On the evening of 2026-11-30 one of
+18 listed sessions was waiting, with "input needed".
+
+**The decision.** A session whose status is waiting puts its worktree under WAITS FOR YOU, after a question set by
+`crew say --asks` and with a blocked session. Its line says what it waits for in plain words, then how long since
+its transcript was last written, then Claude Code's own words, for example "waits for your answer in its own window,
+for 11 hours (Claude Code says "input needed")". "input needed" reads "your answer". The four permission kinds read
+"your permission". "dialog open", and any waitingFor the look does not know, reads "you". A blocked background
+session keeps its words and gains Claude Code's. The count line and `crew --json` draw from the same model; each
+session in it carries `waitingFor`. For a background row that gives no status of its own process, its state stands
+in: working is busy, and done, failed and stopped are idle, because the job has ended. Claude Code's record of a
+process is read the way its list reads it: "shell" is busy, a record with no status is unknown, as a listed row
+with none already was, and waiting is waiting, where before every word but busy, idle and blocked was read as idle.
+
+**A state the look does not know waits for the person.** Any other word Claude Code gives is shown as it is, and
+its worktree goes under WAITS FOR YOU: 'Claude Code lists it as "paused", a state this look does not know, so it is
+counted as waiting for you'. Claude Code's list turns every word it does not mean to show into busy, so a new word
+there is one Claude Code chose to tell apart, as waiting once was, and it may be a new way of waiting. Missing a
+waiting session costs the person hours; a wrong line under WAITS FOR YOU costs them a glance. The nearest case the
+look already handled is the one from 2026-11-21: a session idle with work not committed is shown as waiting, as a
+guess, with words that say which kind of wait it is. This choice is the session's own, reasoned from that case; the
+brief it worked from asked only that an unknown value stay visible rather than be called idle. The person may
+choose otherwise.
+
+**Not chosen.** AT WORK for a word the look does not know: it would show the word, but a person looks at AT WORK
+for what moves, not for what waits on them, which is the miss this entry is about. Reading when the status last
+changed (statusUpdatedAt) from Claude Code's record of each process, for "waits since 09:11": the list does not give
+it, and the time the transcript was last written stands for it, as it does for an idle session. Whether a session
+writes to its transcript while a dialog waits was not checked; if it does, the time shown is too short.
+`--all`, which lists finished background jobs too: the look shows what is open.
+
+**What was checked.** A test lists a session as Claude Code lists one with a question open, and finds its worktree
+under WAITS FOR YOU, ahead of one that only holds work not committed. The test also checks the plain line, the
+count line and the model. Further tests cover each waitingFor's words, a word the look does not know, a background
+job's states, a waiting session found only by its record, and two sessions that wait in one worktree. The listing
+saved that evening, replayed through the look on the safe-simulator repository, put the waiting session first under
+WAITS FOR YOU.

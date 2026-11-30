@@ -41,9 +41,11 @@ running process (<config>/sessions/<pid>.json) names one there; every other one 
 its program and whether it runs as administrator, which hides its command line, and its memory is added to the line
 about the machine's. bowline never stops one.
 
-The printout puts what matters first, each worktree once: WAITS FOR YOU (a session asks the person a question or is
-blocked, or its sessions are idle and it holds files not committed or commits not on the pushed branch, untracked
-files that nobody has written for crew.oldUntrackedHours left out and shown with their age instead), AT WORK (a
+The printout puts what matters first, each worktree once: WAITS FOR YOU (a session asks the person a question, waits
+in its own window for an answer or a permission, as Claude Code lists it, or is blocked, or Claude Code gives it a
+state the look does not know, or its sessions are idle and it holds files not committed or commits not on the pushed
+branch, untracked files that nobody has written for crew.oldUntrackedHours left out and shown with their age
+instead), AT WORK (a
 session is busy, a heavy check runs, or a command a session started still runs after its turn ended, each such command
 named under its session), IDLE (sessions idle, nothing held) a line each, and QUIET (no session, no sign
 of work) folded into one line that says whether any of them holds work; a commit counts as held only when its change
@@ -520,14 +522,37 @@ def desktop_sessions(config):
     return found
 
 
+# What Claude Code says of a session, and what the look makes of it.
+#
+# `claude agents --json` gives a session's status as busy, idle or waiting: Claude Code 2.1.330 lists every other
+# word of its own record as busy. With waiting, waitingFor says what the session waits on: "input needed" (a question
+# in its own dialog, such as AskUserQuestion, or one an MCP server asks), "permission prompt" (a tool waits for the
+# person's yes), "sandbox request" (a sandboxed command asks for the network), "worker request" (a worker asks for a
+# permission), "goal proposal" (Claude proposed a goal for the session) or "dialog open" (another dialog). A
+# background job's row also has a state: working, blocked, done, failed or stopped, and blocked when its process
+# waits. On 2026-11-30 a session with a question open in its dialog for eleven hours was listed as waiting, and the
+# look, which knew only busy, idle and blocked, put its worktree under IDLE, so the person was never told.
+WAITS_FOR = {"input needed": "your answer", "permission prompt": "your permission",
+             "sandbox request": "your permission", "worker request": "your permission",
+             "goal proposal": "your permission", "dialog open": "you"}
+# A background job's state, for a row that gives no status of its own process: working is at work, and the others have
+# ended. blocked is kept as it is.
+JOB_STATES = {"working": "busy", "done": "idle", "failed": "idle", "stopped": "idle"}
+# The states the look knows. unknown is its own, for a session found by its transcript or listed with no status, and
+# offline for one with no process. A word Claude Code gives that is none of these is shown as it is, and its worktree
+# waits for the person, because the word may be a new way of waiting.
+KNOWN_STATUSES = ("busy", "idle", "waiting", "blocked", "unknown", "offline")
+
+
 def sessions_by_tree(trees, rows, minutes=30, now=None, desktop=()):
     """The sessions in each worktree, as {same(worktree's path): [session]}, newest first. A session is {"name", "id",
-    "kind", "status", "was", "pid", "started", "wrote", "cwd", "desktop"}: status is busy, idle or blocked as Claude
-    Code says, or offline, wrote is when its transcript was last written, and desktop is its id in Claude Desktop, or
-    None. rows are what `claude agents --json` listed; None means it could not be asked, and then each transcript
-    written in the last `minutes` stands for a session, named by its title, with the status unknown. desktop is what
-    desktop_sessions read: a session the app records gets the app's id, by which a reply links it, and the app's
-    title, which `claude agents` cuts at 50 characters.
+    "kind", "status", "waitingFor", "was", "pid", "started", "wrote", "cwd", "desktop"}: status is busy, idle, waiting
+    or blocked as Claude Code says, or offline, or Claude Code's own word when the look does not know it; waitingFor is
+    what a waiting session waits on, as Claude Code says it, or None; wrote is when its transcript was last written,
+    and desktop is its id in Claude Desktop, or None. rows are what `claude agents --json` listed; None means it could
+    not be asked, and then each transcript written in the last `minutes` stands for a session, named by its title,
+    with the status unknown. desktop is what desktop_sessions read: a session the app records gets the app's id, by
+    which a reply links it, and the app's title, which `claude agents` cuts at 50 characters.
 
     A background session listed without a process id is offline, and was is the state it last recorded. Claude Code
     builds such a row from the background job's own record when no process of the job runs, and keeps it in the list
@@ -541,8 +566,8 @@ def sessions_by_tree(trees, rows, minutes=30, now=None, desktop=()):
                 if now - stamp <= minutes * 60:
                     found.setdefault(same(tree["path"]), []).append({
                         "name": session_title(path), "id": os.path.basename(path)[:-len(".jsonl")], "kind": None,
-                        "status": "unknown", "was": None, "pid": None, "started": None, "wrote": stamp,
-                        "cwd": tree["path"]})
+                        "status": "unknown", "waitingFor": None, "was": None, "pid": None, "started": None,
+                        "wrote": stamp, "cwd": tree["path"]})
     for row in rows or []:
         tree = tree_of(str(row.get("cwd") or ""), trees) if row.get("cwd") else None
         if tree is None or tree.get("broken"):
@@ -556,9 +581,11 @@ def sessions_by_tree(trees, rows, minutes=30, now=None, desktop=()):
         pid = row.get("pid") if isinstance(row.get("pid"), int) else None
         status = "blocked" if row.get("state") == "blocked" else str(row.get("status") or row.get("state") or "unknown")
         offline = row.get("kind") == "background" and pid is None
+        waits = " ".join(str(row.get("waitingFor") or "").split()) or None
         found.setdefault(same(tree["path"]), []).append({
             "name": " ".join(str(row.get("name") or "").split()) or None, "id": sid, "kind": row.get("kind"),
-            "status": "offline" if offline else status, "was": status if offline else None, "pid": pid,
+            "status": "offline" if offline else JOB_STATES.get(status, status), "waitingFor": None if offline else waits,
+            "was": status if offline else None, "pid": pid,
             "started": started / 1000.0 if isinstance(started, (int, float)) else None, "wrote": wrote, "cwd": row["cwd"]})
     by_cli = {cli: record for record in desktop for cli in record["cli"]}
     joined = set()
@@ -585,8 +612,8 @@ def sessions_by_tree(trees, rows, minutes=30, now=None, desktop=()):
         except OSError:
             wrote = None
         found.setdefault(same(tree["path"]), []).append({
-            "name": record["title"], "id": cli, "kind": "desktop", "status": "offline", "was": None, "pid": None,
-            "started": None, "wrote": wrote or record["at"], "cwd": folder, "desktop": record["desktop"]})
+            "name": record["title"], "id": cli, "kind": "desktop", "status": "offline", "waitingFor": None, "was": None,
+            "pid": None, "started": None, "wrote": wrote or record["at"], "cwd": folder, "desktop": record["desktop"]})
     for sessions in found.values():
         sessions.sort(key=lambda s: (s["status"] == "offline", -(s["wrote"] or s["started"] or 0)))
     return found
@@ -646,9 +673,9 @@ RECORD_BYTES = 1024 * 1024
 
 def running_sessions():
     """Claude Code's own record of each session process it ran on this machine, as {pid: {"id", "name", "cwd",
-    "kind", "status", "started"}}: the files <config>/sessions/<pid>.json, which each Claude Code process writes for
-    itself. A record outlives its process, so it is read only for a process that runs. The files beside them whose
-    names end in .key are never opened."""
+    "kind", "status", "waitingFor", "started"}}: the files <config>/sessions/<pid>.json, which each Claude Code
+    process writes for itself. A record outlives its process, so it is read only for a process that runs. The files
+    beside them whose names end in .key are never opened."""
     folder = os.path.join(common.config_dir(), "sessions")
     found = {}
     try:
@@ -672,7 +699,9 @@ def running_sessions():
         started = record.get("startedAt")
         found[pid] = {"id": str(record.get("sessionId") or ""), "name": " ".join(str(record.get("name") or "").split()) or None,
                       "cwd": str(record.get("cwd") or "") or None, "kind": record.get("kind"),
-                      "status": record.get("status"), "started": started / 1000.0 if isinstance(started, (int, float)) else None}
+                      "status": record.get("status"),
+                      "waitingFor": " ".join(str(record.get("waitingFor") or "").split()) or None,
+                      "started": started / 1000.0 if isinstance(started, (int, float)) else None}
     return found
 
 
@@ -744,8 +773,13 @@ def desktop_app(process, image=None):
 
 
 def record_status(status):
-    """The state Claude Code's record of a running process gives, in the look's words; the process writes it itself."""
-    return status if status in ("busy", "idle", "blocked") else "idle"
+    """The state Claude Code's record of a running process gives, in the look's words; the process writes it itself.
+    busy, idle and waiting stand as they are; "shell", which the record says when the turn has ended but a background
+    task of the session still runs, is busy, as `claude agents` lists it; a record with none is unknown; and any other
+    word is kept, so that the look shows it rather than call it idle."""
+    if not status:
+        return "unknown"
+    return "busy" if status == "shell" else str(status)
 
 
 def claude_strays(snapshot, rows, records, trees, by_tree, desktop=()):
@@ -796,8 +830,8 @@ def claude_strays(snapshot, rows, records, trees, by_tree, desktop=()):
             known = joined.get(record["id"])
             if known is not None and known.get("pid") is None:
                 # A background session listed with no process, as offline, whose process does run.
-                known.update(pid=pid, status=record_status(record["status"]), was=None, elevated=fact.get("elevated"),
-                             byRecord=True)
+                known.update(pid=pid, status=record_status(record["status"]), waitingFor=record.get("waitingFor"),
+                             was=None, elevated=fact.get("elevated"), byRecord=True)
                 continue
             try:
                 wrote = os.path.getmtime(os.path.join(common.project_folder(record["cwd"]), record["id"] + ".jsonl"))
@@ -806,7 +840,7 @@ def claude_strays(snapshot, rows, records, trees, by_tree, desktop=()):
             app = next((d["desktop"] for d in desktop if record["id"] in d["cli"]), None)
             by_tree.setdefault(same(tree["path"]), []).append({
                 "name": record["name"], "id": record["id"], "kind": "unlisted",
-                "status": record_status(record["status"]), "was": None, "pid": pid,
+                "status": record_status(record["status"]), "waitingFor": record.get("waitingFor"), "was": None, "pid": pid,
                 "started": record["started"], "wrote": wrote, "cwd": record["cwd"], "desktop": app,
                 "elevated": fact.get("elevated"), "byRecord": True})
             continue
@@ -2208,12 +2242,24 @@ def session_state(session, now):
     return words
 
 
+def said_waits(session):
+    """What Claude Code says a session waits on, as the end of a line: ' (Claude Code says "input needed")', or empty."""
+    return f' (Claude Code says "{session["waitingFor"]}")' if session.get("waitingFor") else ""
+
+
 def plain_state(session, now):
     status = session["status"]
     if status == "busy":
         return "busy"
+    if status == "waiting":
+        return (f"waits for {WAITS_FOR.get(session.get('waitingFor'), 'you')} in its own window"
+                + (f", for {how_long(now - session['wrote'])}" if session.get("wrote") else "") + said_waits(session))
     if status == "blocked":
-        return "blocked in the background" if session.get("kind") == "background" else "blocked"
+        return ("blocked in the background" if session.get("kind") == "background" else "blocked") + said_waits(session)
+    if status not in KNOWN_STATUSES:
+        return (f"Claude Code lists it as \"{status}\", a state this look does not know, so it is counted as waiting "
+                "for you" + (f"; it last wrote {ago(session['wrote'], now)}" if session.get("wrote") else "")
+                + said_waits(session))
     if status == "idle":
         return "idle" + (f" for {how_long(now - session['wrote'])}" if session.get("wrote") else "")
     if status == "offline" and session.get("kind") == "desktop":
@@ -2846,7 +2892,8 @@ def plain_command(command, tree_path=None):
 
 def standing(item, minutes, now):
     """The group a worktree goes in and why, as (group, reason). The first that fits: a session asks the person a
-    question or is blocked (waits); a session is busy, or a heavy check runs (work); a session's state is not known
+    question, waits in its own window for an answer or a permission, is blocked, or has a state the look does not know
+    (waits); a session is busy, or a heavy check runs (work); a session's state is not known
     but its transcript was written lately (work); a session's own command runs, though Claude Code calls the session
     idle because its turn has ended (work); its sessions are idle and it holds files not committed or commits not on
     the pushed branch (waits); its sessions are idle and it holds nothing (idle); no session, but a sign of work
@@ -2860,8 +2907,12 @@ def standing(item, minutes, now):
     live = [session for session in sessions if session["status"] != "offline"]
     if item["asks"] or any(session.get("asks") for session in live):
         return "waits", "asks"
+    if any(session["status"] == "waiting" for session in live):
+        return "waits", "waiting"
     if any(session["status"] == "blocked" for session in live):
         return "waits", "blocked"
+    if any(session["status"] not in KNOWN_STATUSES for session in live):
+        return "waits", "status"
     if any(session["status"] == "busy" for session in live):
         return "work", "busy"
     if item["turn"] or any(process["heavy"] for process in item["processes"]):
@@ -2965,8 +3016,8 @@ def gather(place, record, rows, snapshot, ports, claims, dropped, spoken, asks, 
                 "links": [] if tree["main"] else folder_links(tree["path"])}
         item["group"], item["reason"] = standing(item, minutes, now)
         items.append(item)
-    order = {"asks": 0, "blocked": 1}
-    items.sort(key=lambda item: (GROUPS.index(item["group"]), order.get(item["reason"], 2), -newest(item)))
+    order = {"asks": 0, "waiting": 1, "blocked": 1, "status": 2}
+    items.sort(key=lambda item: (GROUPS.index(item["group"]), order.get(item["reason"], 3), -newest(item)))
     by_name = {tree["name"]: names[same(tree["path"])] for tree in place.trees}
     quiet = {item["display"] for item in items if item["group"] == "quiet"}
     both = sorted(collisions(record["trees"]).items())
@@ -3106,6 +3157,15 @@ def reason_words(item, model):
     reason, sessions, now = item["reason"], item["sessions"], model["at"]
     if reason == "asks":
         return "a session asks you a question"
+    if reason == "waiting":
+        waiting = [session for session in sessions if session["status"] == "waiting"]
+        if len(waiting) > 1:
+            return f"{len(waiting)} sessions wait for you, each in its own window"
+        return f"a session waits for {WAITS_FOR.get(waiting[0].get('waitingFor'), 'you')} in its own window"
+    if reason == "status":
+        odd = sorted({session["status"] for session in sessions if session["status"] not in KNOWN_STATUSES})
+        return ("Claude Code lists a session as " + " and ".join(f'"{word}"' for word in odd)
+                + ", which this look does not know")
     if reason == "blocked":
         blocked = sum(1 for session in sessions if session["status"] == "blocked")
         return "a session is blocked" if blocked == 1 else f"{blocked} sessions are blocked"

@@ -18,8 +18,9 @@ The command, in every step below, is `node "${CLAUDE_PLUGIN_ROOT}/scripts/run.mj
 node "${CLAUDE_PLUGIN_ROOT}/scripts/run.mjs" crew
 ```
 
-It puts what matters first, each worktree once: **WAITS FOR YOU** (a session asks the person a question or is
-blocked, or its sessions are idle while it holds files not committed or commits not on the pushed branch; untracked
+It puts what matters first, each worktree once: **WAITS FOR YOU** (a session asks the person a question, waits in
+its own window for an answer or a permission, or is blocked, or Claude Code gives it a state the look does not know,
+or its sessions are idle while it holds files not committed or commits not on the pushed branch; untracked
 files that nobody has written for a day, such as a tool's old cache, do not count, and are listed under IDLE with
 the date of the newest), **AT
 WORK** (a session is busy, a heavy check runs, or a command a session started still runs after its turn ended),
@@ -31,9 +32,15 @@ and the turn. The sessions come from `claude agents --json`; when the look says 
 at work, and again before a push. `SendMessage` reaches a session by the name `ListAgents` gives it. `crew --json`
 gives the same as data.
 
-- **When you wait for the person's answer**, say so: `crew say --asks "<the question>"`. Claude Code lists a session
-  that ended its reply with a question as plain idle, the same as one that is done. The hook after a reply sets it
-  for you when your reply ends with a question, and the person's next prompt takes it back.
+- **A session that waits in its own window.** A question in Claude Code's own dialog (AskUserQuestion), a
+  permission prompt, a sandbox's request for the network or another dialog stops a session until the person answers
+  it there. `claude agents` lists such a session as waiting, and the look puts its worktree under WAITS FOR YOU with
+  what it waits for ("waits for your answer in its own window") and Claude Code's own words, such as "input needed"
+  or "permission prompt". A state the look does not know is shown by its own word under WAITS FOR YOU too, never as
+  idle.
+- **When you wait for the person's answer** at the end of a reply, say so: `crew say --asks "<the question>"`. Claude
+  Code lists a session that ended its reply with a question as plain idle, the same as one that is done. The hook
+  after a reply sets it for you when your reply ends with a question, and the person's next prompt takes it back.
 - **A worktree to watch.** The person can keep the look open in a terminal beside the app, drawn again every ten
   seconds until Ctrl+C: give them the command with this skill's path written out,
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/run.mjs" crew watch`, run from inside the repository. It does not belong in

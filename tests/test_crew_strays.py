@@ -129,3 +129,18 @@ class StrayTests(ScratchRepo):
         model, out = self.look()
         self.assertEqual(model.get("strays", []), [])
         self.assertNotIn("no listed session owns", out)
+
+    def test_a_session_found_by_its_record_that_waits_waits_for_the_person(self):
+        # The record says waiting while a permission prompt is open; the look once read every word but busy, idle
+        # and blocked as idle.
+        path = os.path.join(common.config_dir(), "sessions", "700.json")
+        with open(path, encoding="utf-8") as handle:
+            record = json.load(handle)
+        write(path, json.dumps(dict(record, status="waiting", waitingFor="permission prompt")) + "\n")
+        model, out = self.look()
+        theirs = next(item for item in model["worktrees"] if item["display"] == "other")
+        admin = next(s for s in theirs["sessions"] if s["id"] == "sess-admin")
+        self.assertEqual((admin["status"], admin["waitingFor"]), ("waiting", "permission prompt"))
+        self.assertEqual((theirs["group"], theirs["reason"]), ("waits", "waiting"))
+        self.assertIn('session "the admin session": waits for your permission in its own window', flat(out))
+        self.assertIn('(Claude Code says "permission prompt"); Claude Code\'s list of sessions leaves it out', flat(out))

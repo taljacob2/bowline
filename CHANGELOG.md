@@ -4,6 +4,19 @@ Every version names the date its facts were last checked against the Claude Code
 bowline measures against are Claude Code's, not bowline's. When a limit moves, `plugin/defaults.json` and
 `plugin/docs/facts.md` change together and the entry here says which.
 
+## Unreleased
+
+- **A session that waits in its own window waits for you.** Claude Code lists a session as waiting while a question
+  in its own dialog (AskUserQuestion), a permission prompt or another dialog waits for the person's answer, and says
+  what it waits on, such as "input needed" or "permission prompt". `bowline crew` knew only busy, idle and blocked, so
+  it put such a session's worktree under IDLE: on 2026-11-30 a session had waited there for eleven hours, and the
+  person was never told. The look now puts it under WAITS FOR YOU, first after a question set by `crew say --asks`,
+  with a plain line ("waits for your answer in its own window, for 11 hours") and Claude Code's own words. The count
+  of what waits for you and `crew --json` say the same; each session in the model carries `waitingFor`. A state the
+  look does not know is shown by its own word under WAITS FOR YOU, never as idle. A session found only by Claude
+  Code's own record of its process is read the same way, where every word but busy, idle and blocked was read as
+  idle before. No Claude Code limit moved, and no command, hook or setting is new.
+
 ## 0.20.0 (2026-11-29)
 
 Three reminders that keep a decision from being lost late in a long session, the last part of the standard for
