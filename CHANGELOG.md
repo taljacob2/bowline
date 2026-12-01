@@ -4,7 +4,11 @@ Every version names the date its facts were last checked against the Claude Code
 bowline measures against are Claude Code's, not bowline's. When a limit moves, `plugin/defaults.json` and
 `plugin/docs/facts.md` change together and the entry here says which.
 
-## Unreleased
+## 0.21.0 (2026-12-01)
+
+A fourth reminder about decisions, after a question asked in Claude's own dialog. New: a PostToolUse hook and the
+command `bowline decisions after-question`; no setting is new. No Claude Code limit moved; `docs/facts.md` gains one
+row, observed.
 
 - **A fourth reminder, after a question asked in Claude's own dialog.** When Claude asks you a question with Claude
   Code's AskUserQuestion tool and a choice is marked as recommended ("(Recommended)", or any words that

@@ -1663,7 +1663,8 @@ question, while it is fresh, so the line can only ask for the decision to be rec
    a decision that lives on another branch is not found.
 4. Built on 2026-12-01, as the fourth reminder above: the first reminder for a question asked with Claude Code's
    AskUserQuestion tool, whose answer comes back as the tool's result, not as a prompt. It was left here at first
-   because a headless session has no person to answer the tool; it was tried with the first user answering.
+   because a headless session has no person to answer the tool; it was tried with the first user answering. The
+   first user approved its release the same day ("Yes, release 0.21.0"), and it shipped as 0.21.0.
 
 ## 2026-11-30: a session that waits in its own window waits for the person
 
