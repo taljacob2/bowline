@@ -25,13 +25,14 @@ bowline measures against are Claude Code's, not bowline's. When a limit moves, `
   it. In `crew --json`, each session carries its own `said`, a worktree's `said` is now a list of what no listed
   session said, and each claim and place in the queue names its `session`. No Claude Code limit moved, and no
   command, hook or setting is new.
-- **A question before the repository's closing line still waits for you.** When the person asks every reply to end
-  with a standing line, such as "Your plans still waiting: #93, #94, #85, #95 v2.", a reply that asks a question and
-  then closes with that line was never recorded as asking, because the hook after a reply reads only the last line;
-  on 2026-12-01 the look listed such a session as idle while it waited. A new setting, `crew.closingLines`, names
-  those lines as regular expressions, none by default; the hook passes over them at the reply's end and then looks
-  for the question as before. A line that ends with a question mark is never passed over, and a question answered in
-  the next line is still not a wait. The reminder after a question with a recommendation passes over the same lines.
+- **A question followed by a line or two still waits for you.** A reply that asked you a question and then added a
+  line, such as a standing list of the plans that wait for you ("Your plans still waiting: #93, #94, #85, #95 v2."),
+  the question's choices or a remark, was not recorded as asking, because the hook after a reply read only the last
+  line; on 2026-12-01 the look listed such a session as idle while it waited. The hook now takes the last of the
+  reply's last three lines that ends with a question mark, unless that line is a Markdown heading, which a reply
+  answers below it. In the transcripts on the first user's machine, 64 replies in fourteen days ended with a question
+  and then one or two lines, and 62 of them waited for the person; the two others were headings. The reminder after
+  a question with a recommendation reads the same question. No setting is new.
 
 ## 0.21.0 (2026-12-01)
 

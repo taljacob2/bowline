@@ -576,8 +576,7 @@ def asked_question(facts, pending, workspace, roots, watch_path):
             return decisions.answer_line(folder, session, config)
         message = facts.get("last_assistant_message")
         if isinstance(message, str):
-            question = crew.question_in(message, crew.closing_patterns(config))
-            decisions.note_question(folder, session, question, message, config)
+            decisions.note_question(folder, session, crew.question_in(message), message, config)
     except Exception:  # noqa: BLE001
         pass
     return None

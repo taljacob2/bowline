@@ -49,8 +49,8 @@ Nothing else bowline does reaches the network.
   title, folder, kind, state and start; the files beside them whose names end in `.key` are never opened. For a
   Claude Code process that no listed session owns, it also asks Windows for the path of its program, when it started
   and whether it runs as administrator, which Windows gives to any program of the same user. It keeps none of it.
-- After each reply, the reply's text that Claude Code gives the hook, to see whether it ends with a question to you;
-  only that last question is kept, and `crew.asksFromReply: false` turns this off. Before each prompt, which session
+- After each reply, the reply's text that Claude Code gives the hook, to see whether one of its last three lines asks
+  you a question; only that question is kept, and `crew.asksFromReply: false` turns this off. Before each prompt, which session
   it is, to take that question back.
 - Before an edit that Claude makes with the Edit, Write or NotebookEdit tool: the path of the file, from the hook's
   input, to say whether another worktree of the repository holds that file. Never the file's content or the edit.
@@ -66,7 +66,7 @@ Nothing else bowline does reaches the network.
 - The crew's claims, its turn for a heavy check, the list of the files each worktree changed, as last measured, the
   list of sessions `claude agents --json` last gave, the few sentences a session writes about its own work with
   `crew say`, and the question a session waits for you to answer (said with `crew say --asks`, or the last sentence
-  of a reply that ends with a question, which Claude Code gives the hook after each reply), the order of the
+  of a question in a reply's last three lines, which Claude Code gives the hook after each reply), the order of the
   push queue, and the most memory each check run through `crew run` took, with its command line and how long it
   ran, in the repository's own git folder, on your machine only and never committed; and the list of memory removals you said were meant, in Claude Code's project
   folder for the repository.
