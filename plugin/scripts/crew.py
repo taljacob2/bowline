@@ -1780,8 +1780,8 @@ def do_say(options):
 #
 # `claude agents` shows a session that ended its reply with a question to the person as plain "idle", the same as one
 # that is done, and on the day this was built three such sessions were in fact waiting for the person. A session says
-# so with `crew say --asks`, and the Stop hook says so for it when its last reply ends with a question; the person's
-# next prompt in that session takes it back.
+# so with `crew say --asks`, and the Stop hook says so for it when one of its last reply's last three lines asks one
+# (question_in); the person's next prompt in that session takes it back.
 
 QUESTION_CHARS = 300
 
@@ -1792,8 +1792,8 @@ def asks_path(root):
 
 def load_asks(root):
     """The questions sessions wait on the person for, as [{"worktree", "session", "words", "seconds", "by"}]: by "say"
-    when a session said so itself, by "reply" when its last reply ended with a question. session is Claude Code's id
-    for the session, or None when it was not known."""
+    when a session said so itself, by "reply" when its last reply asked one in its last three lines (question_in).
+    session is Claude Code's id for the session, or None when it was not known."""
     return [a for a in read_json(asks_path(root), {}).get("asks") or [] if isinstance(a, dict) and a.get("worktree")]
 
 

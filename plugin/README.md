@@ -36,8 +36,8 @@ alone, because a removal of the worktree can delete what the link points to; a r
 and after a `git rebase`, `git pull`, `git push` or `git commit` that Claude issues, Claude is told when a roadmap
 number now appears twice, a build's stamp went stale, or another session waits on this worktree. Four reminders
 keep a decision from being lost late in a long session, and none of them blocks anything: when your message follows
-a reply that ended with a question to you and held a recommendation, Claude is told once to record the decision if
-your message decides it and to read the records again if not; the same is said next to your answer to a question
+a reply that asked you a question in its last three lines and held a recommendation, Claude is told once to record
+the decision if your message decides it and to read the records again if not; the same is said next to your answer to a question
 Claude asked in its own dialog (the AskUserQuestion tool) with a choice marked as recommended; after a compaction, Claude is told to open the record
 of a recommendation that the summary holds before repeating it; and before a compaction, the summary is told to keep
 an open question's choices, their reasons and what was read for it. You see those words in the line Claude Code

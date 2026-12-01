@@ -584,9 +584,10 @@ def asked_question(facts, pending, workspace, roots, watch_path):
 
 def do_watch(options):
     """The Stop hook (--watch) and the UserPromptSubmit hook (--pending). Prints nothing when there is nothing new.
-    After a reply that ends with a question to the person, the crew records that the session waits for them; before
-    the person's next prompt in that session it takes that back. When such a reply also held a recommendation, the
-    prompt that follows gets the first of the decisions' reminders, said first (asked_question)."""
+    After a reply that asks the person a question in its last three lines (crew.question_in), the crew records that
+    the session waits for them; before the person's next prompt in that session it takes that back. When such a reply
+    also held a recommendation, the prompt that follows gets the first of the decisions' reminders, said first
+    (asked_question)."""
     facts = hook_input()
     try:
         crew.clear_asks(facts) if options.pending else crew.note_reply(facts)

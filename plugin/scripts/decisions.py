@@ -36,7 +36,7 @@ And it holds four reminders, each a hook that warns and never blocks; decisions.
     python -I scripts/decisions.py after-compact [--hook]
     python -I scripts/decisions.py before-compact [--hook]
 
-When the person's answer arrives after a reply that ended with a question to them and held a recommendation, Claude
+When the person's answer arrives after a reply that asked them a question at its end and held a recommendation, Claude
 is told, once per question, to record the decision if the answer decides it and to read the records again if not;
 the doctor's hooks after a reply and before a prompt carry it (note_question, answer_line). after-question says the
 same next to the answer to a question Claude asked with the AskUserQuestion tool, as a PostToolUse hook, when one of
