@@ -4,7 +4,10 @@ Every version names the date its facts were last checked against the Claude Code
 bowline measures against are Claude Code's, not bowline's. When a limit moves, `plugin/defaults.json` and
 `plugin/docs/facts.md` change together and the entry here says which.
 
-## Unreleased
+## 0.20.1 (2026-12-01)
+
+A fix to `bowline crew`'s look, for a session that waits in its own window. No Claude Code limit moved, and no
+command, hook or setting is new.
 
 - **A session that waits in its own window waits for you.** Claude Code lists a session as waiting while a question
   in its own dialog (AskUserQuestion), a permission prompt or another dialog waits for the person's answer, and says
@@ -15,7 +18,7 @@ bowline measures against are Claude Code's, not bowline's. When a limit moves, `
   of what waits for you and `crew --json` say the same; each session in the model carries `waitingFor`. A state the
   look does not know is shown by its own word under WAITS FOR YOU, never as idle. A session found only by Claude
   Code's own record of its process is read the same way, where every word but busy, idle and blocked was read as
-  idle before. No Claude Code limit moved, and no command, hook or setting is new.
+  idle before.
 
 ## 0.20.0 (2026-11-29)
 
