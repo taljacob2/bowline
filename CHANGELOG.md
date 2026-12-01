@@ -4,6 +4,21 @@ Every version names the date its facts were last checked against the Claude Code
 bowline measures against are Claude Code's, not bowline's. When a limit moves, `plugin/defaults.json` and
 `plugin/docs/facts.md` change together and the entry here says which.
 
+## Unreleased
+
+- **A fourth reminder, after a question asked in Claude's own dialog.** When Claude asks you a question with Claude
+  Code's AskUserQuestion tool and a choice is marked as recommended ("(Recommended)", or any words that
+  `decisions.recommends` takes), Claude is told next to your answer to record the decision in your own words, the
+  choice you picked and any note you added, and to read the records again before answering if you picked none of
+  the choices or asked why. Your answer to that dialog comes back as the tool's result, not as a message, so the
+  reminder before a message never saw it. New: a PostToolUse hook with the matcher `AskUserQuestion` and the command
+  `bowline decisions after-question`; `decisions.remind` false turns it off with the other three. Tried once, on
+  Claude Code 2.1.330 on Windows, with a person answering in a terminal: the line reached Claude 0.5 seconds after the
+  answer, and the session recorded the decision with the choice in the person's words, though it had also run
+  `/bowline:decide`, which asks the same. `docs/facts.md` gains a row about such a hook, observed. The next-step box
+  of the Claude desktop app needs no hook of its own: the app has Claude end its reply with the box's question, where
+  the first reminder already looks.
+
 ## 0.20.1 (2026-12-01)
 
 A fix to `bowline crew`'s look, for a session that waits in its own window. No Claude Code limit moved, and no

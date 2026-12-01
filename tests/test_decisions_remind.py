@@ -1,7 +1,9 @@
-"""The three reminders of the standard for decisions, on a scratch repository: the line Claude gets when the person's
+"""The four reminders of the standard for decisions, on a scratch repository: the line Claude gets when the person's
 answer arrives after a reply that put a question to them with a recommendation, once per question and only in that
-session; the line after a compaction, and only after one; the words a summary is given before a compaction, which are
-the template's own; the hooks that carry them; and the one setting, decisions.remind, that turns all three off."""
+session; the same line next to the answer to a question asked with the AskUserQuestion tool that held a
+recommendation; the line after a compaction, and only after one; the words a summary is given before a compaction,
+which are the template's own; the hooks that carry them; and the one setting, decisions.remind, that turns all four
+off."""
 
 import json
 import os
@@ -30,6 +32,15 @@ I recommend the second, because the product already uses that word one screen aw
 ASKS_TO_PUSH = "The tests pass and the gate is clean.\n\nShall I push?"
 
 PICKS_AND_ASKS_NOTHING = "I recommend the second, and I made that change. The tests pass."
+
+
+def tool_question(*labels):
+    """The input of an AskUserQuestion call, as Claude Code gives it to a PostToolUse hook, with one question and a
+    choice for each label."""
+    return {"questions": [{"question": "Which word should the export page show for a failed export?", "header": "Word",
+                           "multiSelect": False,
+                           "options": [{"label": label, "description": "The page and the manual then agree."}
+                                       for label in labels]}]}
 
 
 class RemindTests(ScratchRepo):
@@ -62,6 +73,13 @@ class RemindTests(ScratchRepo):
                                 encoding="utf-8", env=dict(os.environ))
         self.assertEqual((result.returncode, result.stderr), (0, ""))
         return result.stdout
+
+    def answered(self, tool_input, cwd=None, tool_name="AskUserQuestion"):
+        """Runs after-question the way the PostToolUse hook does, after the person answered the tool's question."""
+        out = self.compact("after-question", cwd=cwd, hook_event_name="PostToolUse", session_id="s1",
+                           tool_name=tool_name, tool_input=tool_input,
+                           tool_response={"answers": {"Which word?": "Failed"}})
+        return json.loads(out)["hookSpecificOutput"] if out.strip() else None
 
     def settle(self, settings):
         write(os.path.join(self.repo, common.CONFIG_FILE), json.dumps({"decisions": settings}))
@@ -109,6 +127,29 @@ class RemindTests(ScratchRepo):
         self.assertEqual(lines[0], decisions.ANSWER_LINE)
         self.assertTrue(lines[1].startswith("bowline found this during the session"), lines)
 
+    def test_the_answer_to_a_tool_question_with_a_recommendation_is_reminded_every_time(self):
+        question = tool_question("Show \"Export failed\" (Recommended)", "Keep \"Running\"")
+        for _ in range(2):                                          # each call of the tool is a question asked once
+            said = self.answered(question)
+            self.assertEqual(said, {"hookEventName": "PostToolUse", "additionalContext": decisions.QUESTION_LINE})
+        self.assertTrue(decisions.QUESTION_LINE.startswith("bowline: if the person's answer"))   # the action first
+        self.assertIn("/bowline:decide", decisions.QUESTION_LINE)
+        mentioned = tool_question("Export failed", "Running")
+        mentioned["questions"][0]["question"] = "I recommend the first. Which word should the page show?"
+        self.assertIsNotNone(self.answered(mentioned))              # the recommendation in the question's words
+        self.assertFalse(os.path.exists(self.asked))                 # nothing is kept for it
+
+    def test_a_tool_question_without_a_recommendation_or_another_tool_is_not_reminded(self):
+        self.assertIsNone(self.answered(tool_question("Export failed", "Running")))
+        self.assertIsNone(self.answered(tool_question("Export failed (Recommended)"), tool_name="Bash"))
+        for shape in (None, "text", {"questions": "text"}, {"questions": [None, {"options": "text"}]}):
+            self.assertIsNone(self.answered(shape), shape)
+        outside = os.path.join(self.root, "not-a-repository")
+        os.makedirs(outside)
+        self.assertIsNone(self.answered(tool_question("Export failed (Recommended)"), cwd=outside))
+        code, out, _ = self.run_script("decisions", "after-question")               # by hand, for a person to read
+        self.assertEqual((code, out.strip()), (0, decisions.QUESTION_LINE))
+
     def test_after_compact_speaks_only_after_a_compaction(self):
         self.assertEqual(self.compact("after-compact", source="compact").strip(), decisions.AFTER_COMPACT_LINE)
         for source in ("startup", "resume", "clear", "fork", None):
@@ -129,13 +170,14 @@ class RemindTests(ScratchRepo):
             self.assertIn(sentence, template)
         self.assertEqual(self.compact("before-compact", cwd=os.path.join(self.root, "claude-config")), "")
 
-    def test_remind_false_turns_all_three_off(self):
+    def test_remind_false_turns_all_four_off(self):
         self.settle({"remind": False})
         self.replied("s1", ASKS_WITH_A_PICK)
         self.assertEqual(self.prompt("s1"), "")
         self.assertFalse(os.path.exists(self.asked))
         self.assertEqual(self.compact("after-compact", source="compact"), "")
         self.assertEqual(self.compact("before-compact", trigger="manual"), "")
+        self.assertIsNone(self.answered(tool_question("Export failed (Recommended)")))
 
     def test_an_empty_or_broken_pattern_turns_off_only_the_answer_line(self):
         for pattern in ("", "(unclosed"):
@@ -164,7 +206,7 @@ class RemindTests(ScratchRepo):
         self.assertFalse(os.path.exists(old))
         self.assertTrue(os.path.exists(kept))
 
-    def test_the_hooks_carry_the_three(self):
+    def test_the_hooks_carry_the_four(self):
         hooks = json.loads(read(os.path.join(PLUGIN, "hooks", "hooks.json")))["hooks"]
 
         def commands(event, matcher=None):
@@ -174,6 +216,7 @@ class RemindTests(ScratchRepo):
         self.assertIn(["doctor", "--pending"], commands("UserPromptSubmit"))
         self.assertEqual(commands("SessionStart", "compact"), [["decisions", "after-compact", "--hook"]])
         self.assertEqual(commands("PreCompact"), [["decisions", "before-compact", "--hook"]])
+        self.assertEqual(commands("PostToolUse", "AskUserQuestion"), [["decisions", "after-question", "--hook"]])
         self.assertIn(["doctor", "--brief"], commands("SessionStart"))
 
 

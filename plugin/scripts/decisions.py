@@ -30,14 +30,17 @@ makes the edit with the person.
 This module also gives the doctor its two findings about decisions (findings), and a session's start its sentence for
 a repository without the section (start_line).
 
-And it holds three reminders, each a hook that warns and never blocks; decisions.remind false turns all three off:
+And it holds four reminders, each a hook that warns and never blocks; decisions.remind false turns all four off:
 
+    python -I scripts/decisions.py after-question [--hook]
     python -I scripts/decisions.py after-compact [--hook]
     python -I scripts/decisions.py before-compact [--hook]
 
 When the person's answer arrives after a reply that ended with a question to them and held a recommendation, Claude
 is told, once per question, to record the decision if the answer decides it and to read the records again if not;
-the doctor's hooks after a reply and before a prompt carry it (note_question, answer_line). after-compact is a
+the doctor's hooks after a reply and before a prompt carry it (note_question, answer_line). after-question says the
+same next to the answer to a question Claude asked with the AskUserQuestion tool, as a PostToolUse hook, when one of
+its choices or its words holds a recommendation, such as a choice labelled "(Recommended)". after-compact is a
 SessionStart hook with the matcher compact: Claude is told to work a recommendation that a summary holds out again
 from its record before repeating it. before-compact is a PreCompact hook, whose standard output Claude Code gives the
 summary as instructions: an open question keeps its choices, their reasons and what was read for it.
@@ -400,18 +403,26 @@ def start_line(root, config):
     return WITHOUT_THE_SECTION + (OFFER_THE_SECTION if common.writes_allowed(root) else "")
 
 
-# The reminders. Three short lines for Claude at the moments a decision is most often lost late in a long session, each
+# The reminders. Short lines for Claude at the moments a decision is most often lost late in a long session, each
 # from a hook that warns and never blocks: when the person's answer arrives after a reply that put a question to them
-# with a recommendation; after a compaction, when a summary holds a recommendation without its evidence; and before
-# one, as words for the summary. Each opens with what to do, because in the trials of the sentence at a session's
-# start a sentence that opened with the action was followed far more often than one that described the situation.
-# decisions.remind false turns all three off.
+# with a recommendation, or after a question asked with the AskUserQuestion tool that held one; after a compaction,
+# when a summary holds a recommendation without its evidence; and before one, as words for the summary. Each opens
+# with what to do, because in the trials of the sentence at a session's start a sentence that opened with the action
+# was followed far more often than one that described the situation. decisions.remind false turns all four off.
 
 ANSWER_LINE = (
     "bowline: if this message decides the question your last reply put to the person with a recommendation, record "
     "the decision where this repository records decisions, in the person's own words and with the sentence they "
     "approved. If it leaves the question open or asks why, read the records again before you answer, as "
     "/bowline:decide says, and do not repeat the recommendation from your notes or from a summary.")
+# The answer to a question asked with the AskUserQuestion tool comes back as the tool's result, not as a prompt, so the
+# hook before a prompt never sees it; this line goes next to that result.
+QUESTION_LINE = (
+    "bowline: if the person's answer to the question you just asked them with a recommendation decides it, record the "
+    "decision where this repository records decisions, in the person's own words: the choice they picked and any note "
+    "they added. If they picked none of the choices or asked why, read the records again before you answer, as "
+    "/bowline:decide says, and do not repeat the recommendation from your notes or from a summary.")
+QUESTION_TOOL = "AskUserQuestion"
 AFTER_COMPACT_LINE = (
     "bowline: before you repeat to the person a recommendation or a decision that this summary holds, or act on one, "
     "open its record and the files it rests on again in that turn and work the question out from what they say, as "
@@ -520,6 +531,42 @@ def config_at(start):
     if not roots and not workspace:
         return None
     return common.load_config(workspace or roots[0])
+
+
+def asked_words(tool_input):
+    """The words of the questions an AskUserQuestion call put to the person: each question, and each choice's label
+    and description, where a recommendation is marked. Nothing for an input of another shape."""
+    questions = tool_input.get("questions") if isinstance(tool_input, dict) else None
+    words = []
+    for question in questions if isinstance(questions, list) else []:
+        if not isinstance(question, dict):
+            continue
+        words.append(question.get("question"))
+        options = question.get("options")
+        for option in options if isinstance(options, list) else []:
+            if isinstance(option, dict):
+                words.extend((option.get("label"), option.get("description")))
+    return "\n".join(word for word in words if isinstance(word, str))
+
+
+def question_hook(hook):
+    """after-question. As a PostToolUse hook (--hook) on the AskUserQuestion tool: when the questions held a
+    recommendation, the line, as additionalContext, which Claude Code puts next to the person's answer. Said at every
+    such answer, because each call of the tool is a question asked once. Outside a repository, or with decisions.remind
+    false, nothing. Without --hook, it prints the line for a person to read. Always exit 0."""
+    if not hook:
+        print(QUESTION_LINE)
+        return 0
+    try:
+        facts = common.hook_facts()
+        if facts.get("tool_name") != QUESTION_TOOL:
+            return 0
+        config = config_at(facts.get("cwd"))
+        if config is not None and reminding(config) and recommends(asked_words(facts.get("tool_input")), config):
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": QUESTION_LINE}}))
+    except Exception:  # noqa: BLE001 - a hook must never fail the tool's answer
+        pass
+    return 0
 
 
 def compact_hook(command, hook):
@@ -780,16 +827,20 @@ def main(argv=None):
                                                    "where it goes, what it costs, and its text")
     for command in (find, records, section):
         command.add_argument("--repo", help="a path inside the repository (default: the current folder)")
+    asked = commands.add_parser("after-question", help="the line Claude gets next to the answer to a question it asked "
+                                                       "with the AskUserQuestion tool (a PostToolUse hook)")
     after = commands.add_parser("after-compact", help="the line Claude gets when a session starts again after a "
                                                       "compaction (a SessionStart hook with the matcher compact)")
     before = commands.add_parser("before-compact", help="the words a summary is given before a compaction (a "
                                                         "PreCompact hook)")
-    for command in (after, before):
+    for command in (asked, after, before):
         command.add_argument("--hook", action="store_true", help="read the hook's JSON on standard input; never fail")
     options = parser.parse_args(argv)
     if not options.command:
         parser.print_help()
         return 2
+    if options.command == "after-question":
+        return question_hook(options.hook)
     if options.command in ("after-compact", "before-compact"):
         return compact_hook(options.command, options.hook)
     root = root_or_exit(options.repo)

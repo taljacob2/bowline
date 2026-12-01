@@ -1608,7 +1608,7 @@ case's summary could carry the line as a stand-in, the plugin's runs already wen
 decision control and does not say that its words reach Claude, while it says that a SessionStart hook's words do.
 The summary's words only where a repository's Compact Instructions lack them: the section may be in the
 repository's own words, and the words cost nothing at a session's start. And the reminder for a question asked
-with the AskUserQuestion tool, which is the next list's fourth item.
+with the AskUserQuestion tool, which was the next list's fourth item and was built later as a fourth reminder, below.
 
 **Still to build**: nothing of the plan. The first user approved the release on 2026-11-29 ("Yes, release 0.20.0"),
 and the three reminders shipped as 0.20.0 that day.
@@ -1619,6 +1619,39 @@ Read tool only, so a session that found the records with a search failed it. It 
 tool or the Grep tool, and was seen to pass a session that searched and to fail one that opened nothing. All of the
 replay's runs, its controls and the trials of the sentence cost about 14.15 of the 15 dollars approved for it.
 
+**The fourth reminder: after a question asked with the AskUserQuestion tool.** Decided 2026-11-30. Asked "Build the
+AskUserQuestion reminder here, with you answering one question to try it?", the first user answered: "Yes, build it".
+Claude had recommended it because the tool's own instructions tell Claude to mark a recommended choice
+"(Recommended)", so a question asked with the tool may be where most recommendations reach the person, and the first
+reminder missed every one; the strongest argument against was that the answer comes back in the same turn as the
+question, while it is fresh, so the line can only ask for the decision to be recorded.
+
+- **How it works.** A PostToolUse hook with the matcher `AskUserQuestion` runs `decisions after-question --hook`
+  once the person has answered. When the words of the questions, or a choice's label or description, hold a
+  recommendation by `decisions.recommends`, it answers with the line as `additionalContext`, which Claude Code puts
+  next to the answer: record the decision in the person's own words, the choice they picked and any note they added,
+  and if they picked none of the choices or asked why, read the records again before answering. It keeps no record
+  and speaks at every such answer, because each call of the tool is a question asked once. `decisions.remind` false
+  turns it off with the other three.
+- **Why it speaks more often than the first, and that is taken as right.** Most questions asked with the tool mark a
+  choice as recommended, so the line comes with most answers. A question asked with the tool is a choice between
+  named options, which is the shape of a decision, unlike "Shall I push?", the kind of question the first reminder
+  leaves alone. This is Claude's reasoning; nothing measured how often such a line is skipped.
+- **How it was tried, 2026-12-01.** An interactive session on Claude Code 2.1.330 on Windows, on `claude-opus-5-5`,
+  started in a tab of the first user's terminal on the same scratch repository, with this round's plugin and without
+  the user's own settings; a second hook, from `--settings`, saved what Claude Code gave the hook. The session read
+  the files, ran `/bowline:decide` and asked with three choices, the first labelled `Show "Failed" (Recommended)`,
+  and the first user picked it. The hook spoke 0.5 seconds after the answer, and the transcript holds its line as
+  context added next to the answer. The session then wrote the decision into the page of decisions with the choice
+  in the person's words, the two choices turned down and what the decision leaves open. That does not show that the
+  line made it do so: the session had run `/bowline:decide` before it asked, and the skill says the same. One run.
+- **The next-step box of the Claude desktop app: looked at, and not a gap of its own.** The box carries its question
+  in a tool call of the app's, but the app tells Claude to end its reply with the same question, so the first
+  reminder finds it there. Tried on the reply of 2026-11-30 that put the building of this reminder to the first user:
+  the question was found and the pattern matched, through the quoted words "(Recommended)" in it, and not through
+  "I'd build it next", which the pattern does not take. The app shows its recommendation as the box's first button,
+  which no hook reads.
+
 **Left for later**, each a concrete piece of work this plan does not hold:
 
 1. A check for a code comment that cites a decision no record holds. Measured on the repository where this
@@ -1628,11 +1661,9 @@ replay's runs, its controls and the trials of the sentence cost about 14.15 of t
 2. From a folder of repositories, the lookup asks which repository the subject belongs to; it could search each one.
 3. The lookup reads the commit messages of the current branch only, and the files as they are in the working folder;
    a decision that lives on another branch is not found.
-4. The first reminder for a question asked with Claude Code's AskUserQuestion tool. Its answer comes back as the
-   tool's result, not as a prompt, so the hook before a prompt never runs for it. A PostToolUse hook on that tool
-   would place its words next to the answer, and an option labelled "(Recommended)" says that the question held a
-   recommendation. Not built, because it could not be tried here: a headless session has no person to answer the
-   tool.
+4. Built on 2026-12-01, as the fourth reminder above: the first reminder for a question asked with Claude Code's
+   AskUserQuestion tool, whose answer comes back as the tool's result, not as a prompt. It was left here at first
+   because a headless session has no person to answer the tool; it was tried with the first user answering.
 
 ## 2026-11-30: a session that waits in its own window waits for the person
 
