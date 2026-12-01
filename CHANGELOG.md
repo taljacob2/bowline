@@ -25,6 +25,13 @@ bowline measures against are Claude Code's, not bowline's. When a limit moves, `
   it. In `crew --json`, each session carries its own `said`, a worktree's `said` is now a list of what no listed
   session said, and each claim and place in the queue names its `session`. No Claude Code limit moved, and no
   command, hook or setting is new.
+- **A question before the repository's closing line still waits for you.** When the person asks every reply to end
+  with a standing line, such as "Your plans still waiting: #93, #94, #85, #95 v2.", a reply that asks a question and
+  then closes with that line was never recorded as asking, because the hook after a reply reads only the last line;
+  on 2026-12-01 the look listed such a session as idle while it waited. A new setting, `crew.closingLines`, names
+  those lines as regular expressions, none by default; the hook passes over them at the reply's end and then looks
+  for the question as before. A line that ends with a question mark is never passed over, and a question answered in
+  the next line is still not a wait. The reminder after a question with a recommendation passes over the same lines.
 
 ## 0.21.0 (2026-12-01)
 

@@ -215,6 +215,40 @@ class LookTests(ScratchRepo):
         self.hook("--watch", stop)
         self.assertEqual(crew.load_asks(self.repo), [])
 
+    def test_a_question_before_the_repository_s_closing_line_still_waits_for_the_person(self):
+        # On 2026-12-01 a session in a repository whose person asked every reply to end with a standing line asked
+        # this and closed with that line, and the look listed it as idle while it waited.
+        question = "Should I start step 6, the switch for log lines and `read_log`: yes, or not now?"
+        closing = "Your plans still waiting: #93, #94, #85, #95 v2."
+        asked = f"Step 5 is pushed as 1a2b3c4.\n\n{question}\n\n{closing}\n"
+        stop = {"hook_event_name": "Stop", "session_id": "sess-done", "cwd": self.trees["done"],
+                "last_assistant_message": asked}
+        self.hook("--watch", stop)
+        self.assertEqual(crew.load_asks(self.repo), [])          # with no closing lines named, the last line decides
+        write(os.path.join(self.trees["done"], ".claude", "bowline.json"),
+              json.dumps({"crew": {"claude": FAKE_CLAUDE, "closingLines": ["plans still waiting"]}}) + "\n")
+        self.hook("--watch", stop)
+        self.assertEqual([(entry["session"], entry["words"]) for entry in crew.load_asks(self.repo)],
+                         [("sess-done", question)])
+        code, out, _ = self.crew()
+        self.assertIn("  done: a session asks you a question", out)
+        # A reply that closes with the line and asks nothing takes it back.
+        self.hook("--watch", dict(stop, last_assistant_message=f"Step 6 is pushed as 5d6e7f8.\n\n{closing}\n"))
+        self.assertEqual(crew.load_asks(self.repo), [])
+
+        patterns = crew.closing_patterns({"crew": {"closingLines": ["plans still waiting", "(unclosed"]}})
+        self.assertEqual(len(patterns), 1)                       # a pattern that is not one is left out
+        # The other wording, two closing lines, and the marks Markdown puts around a line.
+        self.assertEqual(crew.question_in(f"{question}\n\n_Plans still waiting for you: #93, #94, #85 and #95 v2._\n\n"
+                                          f"**{closing}**", patterns), question)
+        # A question answered before the closing line is still not a wait, nor is a reply that is only the line.
+        self.assertIsNone(crew.question_in(f"Why did it fail?\n\nThe cache was cold. Fixed.\n\n{closing}", patterns))
+        self.assertIsNone(crew.question_in(closing, patterns))
+        # A line that ends with a question mark is never passed over, whatever the pattern.
+        self.assertEqual(crew.question_in("Done.\n\nPlans still waiting for you: shall I start #93?", patterns),
+                         "Plans still waiting for you: shall I start #93?")
+        self.assertIsNone(crew.question_in(f"{question}\n\n{closing}"))   # no patterns: as before
+
     def test_a_quiet_worktree_whose_commits_are_on_the_branch_by_content_holds_nothing(self):
         bare = os.path.join(self.root, "origin.git")
         subprocess.run(["git", "init", "-q", "--bare", "-b", "main", bare], check=True)

@@ -846,6 +846,8 @@ session's own id, which Claude Code gives every command as `CLAUDE_CODE_SESSION_
 when the reply's last sentence ends with a question mark, from the reply's text that Claude Code hands that hook as
 `last_assistant_message`; the documentation advises that over the transcript. The hook before the person's next prompt
 in that session takes it back. Only the question is kept, and `crew.asksFromReply: false` turns the automatic part off.
+(2026-12-01: the lines at the reply's end that the repository names in `crew.closingLines` are passed over first; see
+that day's entry, a question before a repository's closing line.)
 A session idle with work not committed is shown as waiting too, as "idle, with work not committed", because that was
 the state of the three sessions that waited unseen; it is a guess, and the words say which kind of wait it is.
 
@@ -1721,6 +1723,56 @@ count line and the model. Further tests cover each waitingFor's words, a word th
 job's states, a waiting session found only by its record, and two sessions that wait in one worktree. The listing
 saved that evening, replayed through the look on the safe-simulator repository, put the waiting session first under
 WAITS FOR YOU.
+
+## 2026-12-01: a question before a repository's closing line
+
+**The question.** In the first user's Morgana repository, the person asked every session to end each status summary
+with a standing line, "Plans still waiting for you: #93, #94, #85 and #95 v2.", which some sessions write as "Your
+plans still waiting: #93, #94, #85, #95 v2.". On 2026-12-01 the "#123 round 2a" session ended a reply with "Should I
+start step 6, the switch for log lines and `read_log`: yes, or not now?" and then that line. The hook after a reply
+reads only the reply's last line that holds words, so the reply was never recorded as asking, and the look listed the
+session under IDLE while it waited for the person. The person said "Yes, start it" to fixing this in bowline, as the
+session that brought the request reports; that session asked for the rule to be chosen here and the reason written
+down.
+
+**What was read for it.** The entry of 2026-11-21, whose paragraph on the question flag settled that a reply waits
+when its last sentence ends with a question mark, and the test that pins its other half: "Why did it fail? The cache
+was cold. Fixed." is not a wait, because a question in the middle of a reply that goes on is not one the person is
+waited on for. `question_in` in `scripts/crew.py`, and the one other place that calls it: the first of the decisions'
+reminders (2026-11-29), which reads the same question from the same reply. The settings of the same kind:
+`decisions.recommends` and `crew.heavy`, regular expressions that only the repository can write. Morgana's
+`.claude/bowline.json`, which names no crew settings. Morgana's documents and the memory notes on this machine were
+searched for "still waiting" and do not hold the line; where the person asked for it was not looked for further.
+
+**The decision.** A repository names its closing lines in `crew.closingLines`, a list of regular expressions, none
+by default. The hook after a reply passes over the lines at the reply's end that match one of them, without the marks
+Markdown puts around a line and regardless of case, and then applies the rule of 2026-11-21 unchanged to the last line
+left. A line that ends with a question mark is never passed over, so a pattern too wide cannot hide a question. A
+pattern that is not a regular expression is left out without a word, as `decisions.recommends` is, because the hooks
+that read it print nothing of their own. The decisions' reminder passes over the same lines, so that the crew and the
+reminder agree on what a reply asked. For Morgana the setting is `"crew": {"closingLines": ["plans still waiting"]}`,
+which matches both wordings. It is read where the session works, as `crew.asksFromReply` is: a worktree's own
+`.claude/bowline.json`, so a worktree whose branch does not yet hold the setting does not pass the line over.
+
+**Why not the last line that ends with a question mark among the last few.** A question followed by its own one-line
+answer has exactly the shape of a question followed by a closing line: "Why did it fail?", a blank line, "The cache
+was cold. Fixed." Any window wide enough to reach past a closing line would call that reply a wait, which undoes the
+half of the rule of 2026-11-21 that its test pins, and a guard on the length or the wording of the lines after the
+question cannot tell the two apart. Only the repository knows which of its lines say nothing about the reply. A
+default list guessed by bowline was not chosen for the same reason, and neither was learning the line from the
+session's earlier replies: Morgana's line lists the plans that wait, so its words change as the plans do.
+
+**This choice is the session's own.** The request offered both rules; this one was chosen here, for the reasons
+above, and the person may choose otherwise. Its cost is that the repository has to name its line, which Morgana has
+not done yet; until it does, the look there misses such a reply as before.
+
+**What was checked.** A test runs the hook after a reply on the exact shape of 2026-12-01: with no closing lines
+named the reply is not a wait; with `plans still waiting` named in the worktree's own settings it is, with the
+question's words, and the look says so; a later reply that closes with the line and asks nothing takes it back. The
+same test checks the other wording, two closing lines, Markdown marks around them, a question answered before the
+closing line (not a wait), a reply that is only the line (not a wait), a closing line that itself asks (still asked),
+and a pattern that is not a regular expression (left out). A test of the reminders checks that a reply with a
+recommendation, a question and the closing line is reminded once the line is named, and not before.
 
 ## 2026-12-04: sessions that share one folder are told apart by their session id
 

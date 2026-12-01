@@ -110,6 +110,14 @@ class RemindTests(ScratchRepo):
         self.replied("s1", ASKS_TO_PUSH.replace("Shall I push?", "Pushed."))
         self.assertEqual(self.prompt("s1"), "")
 
+    def test_a_question_before_the_repository_s_closing_line_is_reminded(self):
+        closed = ASKS_WITH_A_PICK + "\n\nYour plans still waiting: #93, #94, #85, #95 v2."
+        self.replied("s1", closed)
+        self.assertEqual(self.prompt("s1"), "")                          # the closing line is the reply's last
+        write(os.path.join(self.repo, common.CONFIG_FILE), json.dumps({"crew": {"closingLines": ["plans still waiting"]}}))
+        self.replied("s1", closed)
+        self.assertIn(decisions.ANSWER_LINE, self.prompt("s1"))           # the same lines the crew passes over
+
     def test_each_session_hears_only_its_own_question(self):
         self.replied("s1", ASKS_WITH_A_PICK)
         self.assertEqual(self.prompt("s2"), "")

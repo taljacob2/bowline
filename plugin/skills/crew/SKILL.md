@@ -41,6 +41,9 @@ gives the same as data.
 - **When you wait for the person's answer** at the end of a reply, say so: `crew say --asks "<the question>"`. Claude
   Code lists a session that ended its reply with a question as plain idle, the same as one that is done. The hook
   after a reply sets it for you when your reply ends with a question, and the person's next prompt takes it back.
+  When the repository asks every reply to end with a standing line, such as a list of the plans that wait, the hook
+  passes over that line only if the repository names it in `crew.closingLines`; otherwise the line is the reply's
+  last and the question is missed, so end such a reply with `crew say --asks` too.
 - **A worktree to watch.** The person can keep the look open in a terminal beside the app, drawn again every ten
   seconds until Ctrl+C: give them the command with this skill's path written out,
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/run.mjs" crew watch`, run from inside the repository. It does not belong in
@@ -330,6 +333,9 @@ keys and their reasons are in `${CLAUDE_PLUGIN_ROOT}/defaults.json`:
   again in the background; 60 unless the person asks for another value.
 - `slots`: how many full checks run at once; 1 until the look's largest peaks show that two fit in the memory free
   while no check runs.
+- `closingLines`: the lines the person asks every reply to end with, as regular expressions, such as
+  `"plans still waiting"`; the hook after a reply passes over them before it looks for a question. Ask whether there
+  is such a line; none is the usual answer.
 
 Then offer the rule in `${CLAUDE_PLUGIN_ROOT}/templates/crew/beside-other-sessions.md`: show it, adapt its words to
 the repository, and with the person's yes write it to `.claude/rules/beside-other-sessions.md`. It holds both halves,

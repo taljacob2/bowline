@@ -60,7 +60,8 @@ is not on the pushed branch (git cherry), because a rebased commit reaches it un
 more than one worktree. Every line is plain ASCII within 100 columns. --json prints the model the printout is drawn
 from, for any other view; watch draws the printout again every crew.watchSeconds, measuring the worktrees in the
 background, for a terminal kept beside the app. A question the person is waited on for is set by `crew say --asks`,
-or by the Stop hook when a reply ends with one (crew.asksFromReply), and taken back at the person's next prompt.
+or by the Stop hook when a reply ends with one (crew.asksFromReply), past the closing lines the repository names
+(crew.closingLines), and taken back at the person's next prompt.
 
 queue keeps the order in which the worktrees push, in the repository's git folder: a session joins before its full
 checks and is told which worktrees ahead of it change a file it changes, so that it rebases onto their push first;
@@ -1804,14 +1805,31 @@ def change_asks(root, change):
     return asks
 
 
-def question_in(text):
+def closing_patterns(config):
+    """The repository's closing lines (crew.closingLines), compiled: lines it asks every reply to end with, such as a
+    standing list of the plans that wait for the person. One that is not a regular expression is left out without a
+    word, as decisions.recommends is, because the hooks that read it must print nothing of their own."""
+    compiled = []
+    for words in settings(config).get("closingLines") or []:
+        try:
+            compiled.append(re.compile(str(words), re.IGNORECASE))
+        except re.error:
+            pass
+    return compiled
+
+
+def question_in(text, closing=()):
     """The question a reply ends with, or None: the last sentence of its last line that holds words, without the marks
     Markdown puts around a line, when it ends with a question mark. A question in the middle of a reply that goes on
-    to say something else is not one the person is waited on for."""
-    lines = [line.strip() for line in str(text or "").splitlines() if line.strip()]
+    to say something else is not one the person is waited on for. The lines at the end that match one of the closing
+    patterns (closing_patterns) are passed over first, because a line every reply ends with says nothing about this
+    one; a line that ends with a question mark is never passed over, so a pattern too wide cannot hide a question."""
+    lines = [line.strip("*_`>#- \t").strip() for line in str(text or "").splitlines() if line.strip()]
+    while lines and not lines[-1].endswith("?") and any(pattern.search(lines[-1]) for pattern in closing):
+        lines.pop()
     if not lines:
         return None
-    last = lines[-1].strip("*_`>#- \t").strip()
+    last = lines[-1]
     if not last.endswith("?"):
         return None
     words = " ".join(re.split(r"(?<=[.!?])\s+", last)[-1].split())
@@ -1821,15 +1839,17 @@ def question_in(text):
 def note_reply(facts):
     """For the Stop hook: when the reply that just ended asks the person a question, record that its session waits for
     them; when it does not, take back what an earlier reply of the same session recorded. Claude Code gives the reply's
-    text as last_assistant_message, and nothing else of it is kept. crew.asksFromReply false turns this off."""
+    text as last_assistant_message, and nothing else of it is kept. crew.asksFromReply false turns this off, and the
+    closing lines the repository names in crew.closingLines are passed over at the reply's end."""
     root = common.repo_root(facts.get("cwd") or os.getcwd())
     session = str(facts.get("session_id") or "")
     message = facts.get("last_assistant_message")
     if not root or not session or not isinstance(message, str):
         return
-    if not settings(common.load_config(root)).get("asksFromReply", True):
+    config = common.load_config(root)
+    if not settings(config).get("asksFromReply", True):
         return
-    words = question_in(message)
+    words = question_in(message, closing_patterns(config))
     earlier = any(a.get("session") == session and a.get("by") == "reply" for a in load_asks(root))
     if not words and not earlier:
         return
