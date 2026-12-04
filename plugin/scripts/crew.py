@@ -1836,8 +1836,7 @@ def note_reply(facts):
     message = facts.get("last_assistant_message")
     if not root or not session or not isinstance(message, str):
         return
-    config = common.load_config(root)
-    if not settings(config).get("asksFromReply", True):
+    if not settings(common.load_config(root)).get("asksFromReply", True):
         return
     words = question_in(message)
     earlier = any(a.get("session") == session and a.get("by") == "reply" for a in load_asks(root))
