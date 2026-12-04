@@ -1721,3 +1721,75 @@ count line and the model. Further tests cover each waitingFor's words, a word th
 job's states, a waiting session found only by its record, and two sessions that wait in one worktree. The listing
 saved that evening, replayed through the look on the safe-simulator repository, put the waiting session first under
 WAITS FOR YOU.
+
+## 2026-12-04: sessions that share one folder are told apart by their session id
+
+**The question.** The crew kept most of its records by worktree. A session in a folder that holds many repositories,
+with thirteen sessions started in one main checkout and no worktrees, wrote its status with `crew say` and noticed
+that it shared one slot with all the others. A report read in version 0.21.0 found the same in every record kept by
+folder: `crew say` replaced another session's words, `crew claim` told a second session that the first's claim was
+"already this worktree's", so the refusal `/bowline:collaborate` relies on never came, `crew release --all` gave back
+every session's claims, `crew queue join` changed the first session's reason and `leave` removed its place, and the
+heavy processes outside the turn were counted one per folder. `crew say --asks` already told the sessions apart, by
+the session id Claude Code gives every command as `CLAUDE_CODE_SESSION_ID` and every hook as `session_id`.
+
+**The decision.** A claim, a place in the push queue and what a session says of itself carry the session that wrote
+them, and an entry is the caller's own only when both its folder and its session match. Several sessions in one
+folder is a way of working the person chose, not a mistake for the look to report, so the crew keeps their records
+apart rather than asking which session keeps the folder. The look shows each session's status under the session's
+own line, names who holds a claim wherever a folder lists several sessions, and the queue names a place by its
+session where a folder holds more than one. A heavy process outside the turn takes a slot per session that runs it,
+found by walking up its parents to a session's process, and per worktree for the rest.
+
+**An entry with no session.** One kept by an older bowline, or written from a shell where the variable is not set,
+belongs to its whole folder, as every entry did before: any session of the folder reads, refreshes or replaces it,
+and a session that claims it again puts its own id on it. A command run outside a session, such as the person's own
+terminal, acts for the whole folder for claims and the queue, as it always did, which is also how the person gives
+back a claim a closed session left. What it says of itself is the one exception: it replaces only words that name
+no session, so a person's status never takes a session's away.
+
+**A session that has ended.** A session counts as open while `claude agents` lists it in any state, while it is in
+Claude Desktop's sidebar and not archived, or while its transcript was written within `crew.activeMinutes`, which
+covers a session the list leaves out, such as one started from a terminal run as administrator. An entry written
+after the list was made is never taken for an ended session's. Should a session's id change while its conversation
+goes on, as a clear may do (not checked), its old id ends the same way. The words and the queue place of an ended
+session are dropped, as those of a removed worktree are. A claim is not: a claimed number must stay taken until it
+reaches the pushed branch, whatever became of the session that took it. It falls to its folder instead, and another
+session there may take it over, which says whose it was, or give it back by name; `release --all` gives back the
+caller's own only.
+Whether a claim's session has ended is asked of claude at the moment it matters, a second or so, only when another
+session's claim in the same folder is in the way, and outside the crew's lock. `crew say` and the hooks never start
+claude, and read the last look's list instead. `crew queue` asks it each time, beside the measuring of every
+worktree, which takes longer.
+
+**What stays per folder.** The turn told the sessions apart by process from the start. `crew prune` keeps reading
+every claim and place of a worktree whichever session holds them: any of them keeps the worktree, and so does a
+session that is open there. A push takes every commit of the folder's HEAD, so after a push the hook gives up the
+pushing session's place, keeps the others', and names each other session of the folder that holds one, for the
+pushing session to tell. Between two places of one folder the queue says "these sessions share one working tree;
+agree on the files with each other" in place of the files both change, since one working tree has nothing to compare.
+
+**Not chosen.** Dropping a claim when its session ends, which the report proposed for every entry: a closed CLI
+session can be resumed, and a number or a file freed in between could be taken twice. Asking claude in `crew say`
+and in the hooks: they must answer at once. Keeping an ended session's words on the look, as the words of a worktree
+whose session closed were kept before: with a dozen sessions in one folder over weeks, the look would fill with the
+words of sessions nobody can answer. Moving the claims under each session's line in the look: a claim also keeps a
+worktree from removal, and the claims stay the worktree's lines with the holder named.
+
+**Who chose.** The session that built this made the three choices above where the report left room: an entry with
+no session belongs to its folder, an ended session's claim is kept and falls to the folder, and claude is asked only
+when another session's claim is in the way and on `crew queue`. It put them to the person with the question whether
+to push the work as built, and the person answered "yes" (2026-12-04). They did not rule on each choice apart.
+
+**What was checked.** Twelve tests on scratch repositories play two sessions in one main checkout: each says its own
+and clears only its own, and the look puts each status under its session; an ended session's words are hidden and
+then dropped; words that name no session belong to the folder; a second session's claim is refused and names the
+first; `release --all` gives back only the caller's claims, and a person's terminal gives back the folder's; an ended
+session's claim is taken over by name and given back by name, never by `--all`; a claim that names no session takes
+the session that claims it again; a worktree whose claim an ended session holds is still not safe to remove; each
+session has its own place in the queue and leaves only its own; a push gives up the pushing session's place and names
+the other; two sessions in one folder that each run a heavy check take two slots; and the warning before an edit
+names another session's claim in a repository with no worktrees, once per session and file. Run on the scripts of
+0.21.0, eleven of the twelve fail; the twelfth, about prune, is a guarantee that was kept. Not tried in live
+sessions: whether Claude Code keeps `CLAUDE_CODE_SESSION_ID` unchanged across a compaction and a resume, which the
+fallback above relies on only when the id does change.

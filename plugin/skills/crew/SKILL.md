@@ -48,7 +48,9 @@ gives the same as data.
   `/bowline:crew` instead.
 
 - **Two sessions in one worktree** are both listed, with a warning when both are busy: they may change the same
-  files. Ask the person which of them keeps the worktree.
+  files. Ask the person which of them keeps the worktree. Where several sessions work in one folder on purpose, such
+  as a main checkout with no worktrees, bowline tells them apart by their session id: each has its own claims, its
+  own status, shown under its name, and its own place in the push queue.
 - **Each session's memory** is beside its name: its own process and every process it started.
 - **A session's own command.** Claude Code calls a session idle as soon as its turn ends, even while a command it
   started in the background still runs, such as a long push. The look finds each such command below the session's
@@ -136,6 +138,8 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/run.mjs" crew claim file:src/parser.py --why
   branch, in every worktree's copy of the file, committed or not, and in every claim, so it is free even when another
   session wrote its item an hour ago and has not pushed.
 - **A claim another worktree holds is refused**, with that worktree's name. Take another thing, or ask that session.
+  A claim another session of your own folder holds is refused the same way, with that session's title, while that
+  session is open; once it has ended, its claim falls to the folder, and you may take it or give it back by name.
 - **Split the work by files.** Two sessions never edit the same file at the same time. When your round needs a file
   another session has changed, message that session before you edit it, agree who changes what, and name the
   agreement in your commit message; when you cannot reach it, wait for its push and rebase onto it. The files the
@@ -146,8 +150,9 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/run.mjs" crew claim file:src/parser.py --why
 - **Wait on a push in the open.** When you need another worktree's work first:
   `crew claim waits:<its folder's or its branch's name> --why "<what you wait for>"`. That session is told after its
   push.
-- **Give it back.** `crew release <key>` when the work is pushed or dropped, `crew release --all` at the end. A number
-  that has reached the pushed branch, and every claim of a worktree that was removed, are dropped on their own.
+- **Give it back.** `crew release <key>` when the work is pushed or dropped, `crew release --all` at the end; `--all`
+  gives back this session's claims, never another session's in the same folder. A number that has reached the pushed
+  branch, and every claim of a worktree that was removed, are dropped on their own.
 
 ## When bowline warns before an edit
 
@@ -156,7 +161,8 @@ changed there and not committed, committed there and not pushed, or claimed ther
 begins "bowline crew:", names the worktree, its branch and the last sign of work there, and arrives beside the edit's
 result. It says so once per session and file and never blocks the edit. Then message that session, agree who changes
 what, and name the agreement in your commit message; when the work there is old and no session holds it, say so to
-the person and go on. To ask the same question by hand:
+the person and go on. Another session of your own folder holds a file only by its `file:<path>` claim, since the two
+of you share one working tree; the message then names that session. To ask the same question by hand:
 
 ```
 node "${CLAUDE_PLUGIN_ROOT}/scripts/run.mjs" crew before-edit --file <path>
@@ -227,6 +233,9 @@ It says which worktrees ahead of you change a file you change. Wait for that pus
 checks; `crew run` says the same when you start a heavy check behind such a worktree, and runs it all the same. After
 your push the hook gives your place up and names who comes next with your files: send it the hash with `SendMessage`
 so that it rebases now. `crew queue` lists the queue; `crew queue leave` gives the place up when the work is dropped.
+Each session has its own place. Two sessions in one folder share one working tree, so no list of files tells their
+changes apart: the queue says so in place of the files, and they agree on the files with each other. A push takes
+every commit of the folder's HEAD, the other session's too, and the hook names that session for you to tell.
 
 ## 5. After a rebase, read again what the others also write
 
@@ -341,4 +350,5 @@ every repository: several sessions in one repository is taken as the usual case,
 - Do not take a number by reading the list, and do not reuse a number that was given back.
 - Do not treat silence as agreement: a message is delivered when the other session next looks, and a session in
   another permission mode may hold it for its person.
-- Do not release or overwrite another worktree's claim; ask that session, or the person.
+- Do not release or overwrite another worktree's claim, or another session's in your own folder while it is open;
+  ask that session, or the person.

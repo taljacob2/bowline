@@ -207,8 +207,10 @@ class ScratchRepo(unittest.TestCase):
         # so a test never reads the sessions of the machine it runs on.
         os.environ["APPDATA"] = os.path.join(self.root, "AppData", "Roaming")
         os.environ["XDG_CONFIG_HOME"] = os.path.join(self.root, ".config")
-        # A test run from inside a Claude Code session inherits its CLAUDECODE; each test starts without it, as in CI.
+        # A test run from inside a Claude Code session inherits its CLAUDECODE and its session's id; each test starts
+        # without them, as in CI, and a test that plays a session sets the id itself.
         os.environ.pop("CLAUDECODE", None)
+        os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
 
     def restore_environment(self):
         os.environ.clear()

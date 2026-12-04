@@ -4,6 +4,28 @@ Every version names the date its facts were last checked against the Claude Code
 bowline measures against are Claude Code's, not bowline's. When a limit moves, `plugin/defaults.json` and
 `plugin/docs/facts.md` change together and the entry here says which.
 
+## Unreleased
+
+- **Sessions that share one folder are told apart.** Several sessions can work in one checkout with no worktree of
+  their own; on 2026-12-04 thirteen did in one repository's main checkout. `bowline crew` kept a claim, a place in the
+  push queue and what a session says of itself by folder, so one session's `crew say` replaced another's, `crew claim`
+  told a second session that the first's claim was its own, `crew release --all` gave back every session's claims, and
+  `crew queue join` and `leave` changed or removed another session's place. Each of these now carries the session id
+  Claude Code gives every command (`CLAUDE_CODE_SESSION_ID`) and every hook, as `crew say --asks` already did, and is
+  the caller's own only when the folder and the session both match. The look shows each session's status under its
+  name, and names who holds a claim where a folder has several sessions. A claim another open session of the same
+  folder holds is refused with its title; the warning before an edit names it, in a repository with no worktrees too.
+  The push queue names each session's place, and says between two sessions of one folder that they share one working
+  tree, where a list of files can tell nothing apart; after a push the hook names the other sessions of the folder
+  that keep a place. A heavy process outside the turn takes a slot per session that runs one, not per folder. An entry
+  that names no session, from an older bowline or a shell outside Claude Code, belongs to its folder as before, and so
+  does everything to a command run outside a session. A claim is never dropped because its session ended: it falls to
+  its folder, where another session may take it or give it back by name, while the words and the queue place of an
+  ended session are dropped. `crew prune` still counts every claim and place of a worktree, whichever session holds
+  it. In `crew --json`, each session carries its own `said`, a worktree's `said` is now a list of what no listed
+  session said, and each claim and place in the queue names its `session`. No Claude Code limit moved, and no
+  command, hook or setting is new.
+
 ## 0.21.0 (2026-12-01)
 
 A fourth reminder about decisions, after a question asked in Claude's own dialog. New: a PostToolUse hook and the

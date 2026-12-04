@@ -19,8 +19,10 @@ A message between sessions arrives when the other session next looks, which can 
 have crossed that session's own message on its way to you. So keep the state where anyone can read it at any
 moment, and use messages to say that it changed:
 
-- **The record** is what `crew` shows: each worktree's claims, the files it changed, and what its session said of
-  itself. It is true whenever you look.
+- **The record** is what `crew` shows: each worktree's claims, the files it changed, and what each of its sessions
+  said of itself. It is true whenever you look. Sessions that share one folder, such as several in a main checkout,
+  are told apart by their session id: each has its own claims, its own status and its own place in the push queue,
+  and another session's claim in your own folder is refused you as one in another worktree is.
 - **A message** is a notice. Begin it with one sentence that says what it is about, say what you have done and not
   only what you propose, and say which of the other session's messages it answers.
 - **A message that stops being true needs a correction.** What you told another session stays in its conversation
@@ -73,9 +75,9 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/run.mjs" crew say "<what is done; what you w
 ```
 
 Say what is done with its commits, what you wait on, and what you ask of the others or offer them. Write it at the end of a turn in which something changed for the others: a commit, a decision, a new wait, a
-question. One per worktree, replaced each time, a few sentences (the limit is `crew.sayChars`, 600 characters unless
-the repository says otherwise). The look shows each worktree's with its age, so a session that needs your state
-reads it at once, whole, without asking you and without reading your conversation. `crew say` alone prints what you
+question. One per session, replaced each time, a few sentences (the limit is `crew.sayChars`, 600 characters unless
+the repository says otherwise). The look shows each session's under its name, with its age, so a session that
+needs your state reads it at once, whole, without asking you and without reading your conversation. `crew say` alone prints what you
 last said; `crew say --clear` takes it back when the work is over. A status over the limit is refused, not cut:
 shorten it, and put the rest in a commit message or a note. A question you wait for the person to answer goes apart,
 `crew say --asks "<the question>"`, so that the look shows your session first, as waiting for them, until their next

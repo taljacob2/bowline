@@ -14,6 +14,11 @@ Another worktree holds a file in one of three ways:
   changes;
 - it took the claim `file:<path>` (`bowline crew claim`), which says so before any change is on disk.
 
+Another session of the same folder, such as a second session in a main checkout with no worktrees, holds a file only
+by that claim: the two share one working tree, so neither a change nor a commit tells them apart. A claim names its
+session, and the session about to edit is the hook's session_id; a claim whose session has ended, by the last look's
+list of the sessions, belongs to the folder again and is not warned about.
+
 The first two are read from what the crew last measured (crew.cached_survey, kept in the repository's git folder),
 never measured here: a hook answers before every edit, and measuring nineteen worktrees on a slow disk took 140
 seconds on the first repository that used it. When that record is older than crew.changedCacheSeconds, the hook starts
@@ -23,8 +28,8 @@ never waits for a slow disk.
 The hook answers as additionalContext, which Claude Code puts next to the tool's result, and gives no permission
 decision, so the edit goes through the person's usual permission flow and is never blocked; a warning that stopped
 work would be turned off. It speaks once per session and file, and always exits 0. It is silent when the repository
-has one worktree, when crew.warnBeforeEdit is false, and for a file every session adds to on purpose: one that
-crew.shared names, a numbered list (crew.numbers) or a stamp (crew.stamps).
+has one worktree and no other session of it claimed the file, when crew.warnBeforeEdit is false, and for a file every
+session adds to on purpose: one that crew.shared names, a numbered list (crew.numbers) or a stamp (crew.stamps).
 """
 
 import json
@@ -188,22 +193,42 @@ def holders(record, claims, here, rel):
     return found
 
 
-def check(path, wait=None):
-    """What is known about one file: None when there is nothing to say, else {"root", "rel", "holders", "record",
-    "claims"}. wait is how long to wait for a measuring; None measures now, as a person's question may."""
+def beside(claims, here, rel, session, config):
+    """The other sessions of this same folder that claimed this file, as [(claim, the session in words)]. Sessions
+    that share one checkout share one working tree, so neither a change nor a commit tells them apart: only a claim,
+    which names its session, does. A claim whose session has ended belongs to the folder again, and is not warned
+    about; whether one has is judged from the last look's list of the sessions, since a hook never starts claude."""
+    if not session:
+        return []
+    key = "file:" + crew.same(rel)
+    found = [claim for claim in claims if str(claim.get("key") or "").strip().lower().replace("\\", "/") == key.lower()
+             and crew.same(claim.get("worktree") or "") == crew.same(here) and not crew.owned(claim, here, session)]
+    if not found:
+        return []
+    sessions = crew.OpenSessions(here, config)
+    return [(claim, crew.session_words(crew.entry_session(claim), sessions)) for claim in found if not sessions.gone(claim)]
+
+
+def check(path, wait=None, session=None):
+    """What is known about one file: None when there is nothing to say, else {"root", "rel", "holders", "beside",
+    "record", "claims"}. wait is how long to wait for a measuring; None measures now, as a person's question may.
+    session is the session about to edit, which another session's claim in the same folder concerns."""
     place = place_of(path)
     if not place:
         return None
     root, rel = place
     config = common.load_config(root)
-    if not crew.settings(config).get("warnBeforeEdit", True):
+    if not crew.settings(config).get("warnBeforeEdit", True) or is_shared(rel, config):
         return None
-    if worktree_count(root) < 2 or is_shared(rel, config):
-        return None
-    record = measured(root, config, wait)
     claims = crew.load_claims(root)
+    near = beside(claims, root, rel, session, config)
+    if worktree_count(root) < 2:
+        # One worktree, so nothing to measure; the sessions in it may still hold claims of their own.
+        return {"root": root, "rel": rel, "holders": [], "beside": near, "record": None, "claims": claims} if near else None
+    record = measured(root, config, wait)
     found = holders(record, claims, root, rel)
-    return {"root": root, "rel": rel, "holders": found, "record": record, "claims": claims} if found else None
+    return ({"root": root, "rel": rel, "holders": found, "beside": near, "record": record, "claims": claims}
+            if found or near else None)
 
 
 def words(found, now=None):
@@ -213,12 +238,13 @@ def words(found, now=None):
     base = record.get("base")
     places = []
     said = crew.load_said(found["root"])
+    near = found.get("beside") or []
     for tree, how, why in found["holders"]:
         stamp, sign = crew.last_sign(tree["path"], found["claims"], said)
         when = f"last sign of work there: {sign}, {crew.ago(stamp, now)}" if stamp else "no sign of when a session last worked there"
         # That the worktree's session said something of itself, and when; never the words. They are that session's
         # free text, and `bowline crew`, which Claude runs on purpose, shows them as what they are.
-        spoke = crew.said_by(tree["path"], said)
+        spoke = crew.newest_said(tree["path"], said)
         if spoke and crew.said_at(spoke):
             when += f"; its session said what it is doing {crew.ago(crew.said_at(spoke), now)}, and `bowline crew` shows it"
         if how == "claimed":
@@ -228,19 +254,32 @@ def words(found, now=None):
         else:
             state = "committed there and not in " + base if base else "committed there"
         places.append(f"{tree['name']}, on the branch {tree['branch']} ({state}; {when})")
+    out = []
+    if near:
+        who = "; ".join(f"{name}, since {claim.get('since')}" + (f", for: {claim['why']}" if claim.get("why") else "")
+                        for claim, name in near)
+        out.append(f"bowline crew: {rel} is claimed by {'other sessions' if len(near) > 1 else 'another session'} in this "
+                   f"same folder: {who}. Sessions that share one checkout share one working tree: what either changes in "
+                   "the file is in the other's copy at once, and no rebase will show it. Before you change the file, "
+                   f"tell {'those sessions' if len(near) > 1 else 'that session'} with SendMessage which part of it you "
+                   "change and agree who changes what, or leave the file to it.")
+    if not places:
+        return (" ".join(out) + " /bowline:crew has the procedure.") if out else ""
     several = len(places) > 1
     read = ""
     if record.get("at"):
         seconds = int(max(0, age(record, now)))
         read = " The worktrees were measured " + ("just now." if seconds < 5 else crew.ago(record["at"], now) + ".")
-    return (f"bowline crew: {rel} is also held by {'other worktrees' if several else 'another worktree'} of this repository: "
-            f"{'; '.join(places)}. Two sessions that change one file at once find out at the rebase, when both have built "
-            f"on their own copy. Before you change the file further, tell {'those sessions' if several else 'that session'} "
-            "with SendMessage which part of it you change, agree who changes what, and name the agreement in your commit "
-            "message. When you cannot reach a session, wait for its push and rebase onto it; when the work there is old "
-            "and no session holds it, say so to the person and go on. A file every session adds to, such as a roadmap, "
-            f"belongs in {common.CONFIG_FILE} (crew.shared), and is then never warned about.{read} /bowline:crew has the "
-            "procedure.")
+    out.append(f"{'Besides, ' if out else 'bowline crew: '}{rel} is also held by "
+               f"{'other worktrees' if several else 'another worktree'} of this repository: "
+               f"{'; '.join(places)}. Two sessions that change one file at once find out at the rebase, when both have built "
+               f"on their own copy. Before you change the file further, tell {'those sessions' if several else 'that session'} "
+               "with SendMessage which part of it you change, agree who changes what, and name the agreement in your commit "
+               "message. When you cannot reach a session, wait for its push and rebase onto it; when the work there is old "
+               "and no session holds it, say so to the person and go on. A file every session adds to, such as a roadmap, "
+               f"belongs in {common.CONFIG_FILE} (crew.shared), and is then never warned about.{read} /bowline:crew has the "
+               "procedure.")
+    return " ".join(out)
 
 
 def already_told(root, session, found):
@@ -248,7 +287,8 @@ def already_told(root, session, found):
     and set of worktrees: said again at every edit, it would be read past."""
     if not session:
         return False
-    key = found["rel"] + " | " + ", ".join(sorted(crew.same(tree["path"]) + " " + how for tree, how, _ in found["holders"]))
+    key = found["rel"] + " | " + ", ".join(sorted([crew.same(tree["path"]) + " " + how for tree, how, _ in found["holders"]]
+                                                  + [f"{crew.entry_session(claim)} claimed" for claim, _ in found.get("beside") or []]))
     now = time.time()
     told = crew.read_json(told_path(root), {})
     told = {name: entry for name, entry in told.items()
@@ -272,8 +312,9 @@ def do_hook():
     path = tool_input.get("file_path") or tool_input.get("notebook_path")
     if not path or not os.path.isabs(str(path)):
         return 0
-    found = check(str(path), wait=HOOK_WAIT_SECONDS)
-    if not found or already_told(found["root"], str(facts.get("session_id") or ""), found):
+    session = str(facts.get("session_id") or "") or crew.this_session()
+    found = check(str(path), wait=HOOK_WAIT_SECONDS, session=session)
+    if not found or already_told(found["root"], session or "", found):
         return 0
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": words(found)}}))
     return 0
@@ -293,7 +334,7 @@ def do_before_edit(options):
     if not place:
         print(f"bowline crew: {options.file} is not inside a git repository.", file=sys.stderr)
         return 2
-    found = check(path)
+    found = check(path, session=crew.this_session())
     if found:
         print(words(found))
         return 0

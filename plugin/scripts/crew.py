@@ -13,8 +13,15 @@
     python -I scripts/bowline.py crew after-commit [--hook]                who waits on this worktree's commit
     python -I scripts/bowline.py crew refresh                              measure the worktrees again, for the record
     python -I scripts/bowline.py crew before-edit --file <path> | --hook   whether another worktree holds this file
-    python -I scripts/bowline.py crew say [<words> | --clear]              what this worktree's session wants the others to know
+    python -I scripts/bowline.py crew say [<words> | --clear]              what this session wants the others to know
     python -I scripts/bowline.py crew say --asks [<question> | --clear]    this session waits for the person's answer
+
+Several sessions can work in one folder, a worktree or the main checkout, and are then told apart by the session id
+Claude Code gives every command it runs (CLAUDE_CODE_SESSION_ID) and every hook (session_id): a claim, a place in the
+push queue and what a session says of itself are its own, and each word below about "this worktree" means this
+session in it. An entry that names no session, kept by an older bowline or written outside a session, belongs to its
+whole folder, as every entry did before, and so does everything to a command run outside a session, such as the
+person's own terminal.
 
 Several sessions in one repository share more than they see: one machine's processor, one memory folder, one roadmap
 whose numbers each of them extends, and the ports a person's own servers listen on. This command gives each session
@@ -88,9 +95,13 @@ nothing.
 
 A claim is a name a worktree takes so that no other takes it: `roadmap:124`, `note:17`, `file:src/parser.py`. The
 claims live in the repository's git folder, which every worktree shares, on this machine only, never committed. A
-claim another worktree holds is refused with its holder's name. `claim <list> --new` takes one past the highest number
-of a numbered list the repository names in .claude/bowline.json (crew.numbers): the highest in the branch every session
-pushes to, in every worktree's copy of the file, committed or not, and in every claim. A key that starts with `waits:`
+claim another worktree holds is refused with its holder's name, and so is one another session of the same folder
+holds while that session is open; a claim is never dropped because its session ended, but falls to its folder, where
+another session may take it, or give it back by name (release --all gives back only the caller's own). Whether a
+session is still open is asked of claude then, only when such a claim is in the way. `claim <list> --new` takes one
+past the highest number of a numbered list the repository names in .claude/bowline.json (crew.numbers): the highest
+in the branch every session pushes to, in every worktree's copy of the file, committed or not, and in every claim. A
+key that starts with `waits:`
 says this worktree waits for another's push, named by its folder or its branch, and several may hold it:
 `claim waits:live-logs --why "the parser fix"`.
 A claim of a worktree that no longer exists is dropped, and so is a number that has reached the pushed branch.
@@ -98,8 +109,8 @@ A claim of a worktree that no longer exists is dropped, and so is a number that 
 run waits for a slot of the turn, takes it, runs the command with its output and its exit code passed through, and
 gives the slot back. crew.slots (1) full checks run at a time; a process that matches the repository's heavy patterns
 (crew.heavy, regular expressions over command lines) and that no `crew run` started takes a slot too, one for each
-worktree it runs in, so with one slot run waits for a quiet machine. --small is for a check of one file or a few: it
-runs beside the full checks, one small check at a time. run measures the memory its command and every process below
+session that runs one, else one for each worktree it runs in, so with one slot run waits for a quiet machine. --small
+is for a check of one file or a few: it runs beside the full checks, one small check at a time. run measures the memory its command and every process below
 it take, every five seconds, and keeps the most of each command's last three runs in the repository's git folder
 (peaks.json); a check that would start beside another waits until that much and a tenth more is free. It never stops
 a process. After the timeout it names what still runs and exits with code 3 without running the command.
@@ -117,11 +128,13 @@ NotebookEdit that tells Claude once per session and file and never blocks the ed
 crew_edit.py, which reads what the look measured and measures nothing itself.
 
 say keeps a few sentences a session writes about itself: what it finished, with the commits, what it waits on, what
-it asks of the others or offers them. The look shows each worktree's with its age. One per worktree, replaced each
-time, no longer than crew.sayChars, kept beside the claims and never committed; over the limit it is refused with exit code 1 and nothing changes. A message between sessions arrives
+it asks of the others or offers them. The look shows each session's under its name, with its age. One per session,
+replaced each time, no longer than crew.sayChars, kept beside the claims and never committed; over the limit it is refused with exit code 1 and nothing changes. A message between sessions arrives
 when the other one next looks, and may cross the answer on its way; what a session said is there whenever anyone
 looks, and it is the session itself that chooses the words, so nothing is read out of a transcript. With no words it
-prints what this worktree last said; --clear takes it back. A worktree that is removed takes its words with it.
+prints what this session last said; --clear takes it back. A worktree that is removed takes its words with it, and so
+does a session that has ended: one that neither `claude agents` lists nor Claude Desktop's sidebar holds, and whose
+transcript has not been written for crew.activeMinutes.
 """
 
 import argparse
@@ -358,7 +371,7 @@ def last_sign(tree_path, claims, said=(), archived=()):
     worktree's git folder, a claim, or what its session said of itself. A session started in another folder that
     works here by path leaves no transcript here. archived names the archived sessions, by Claude Code's id, whose
     transcripts are no sign of work."""
-    spoke = said_by(tree_path, said)
+    spoke = newest_said(tree_path, said)
     signs = [(last_session(tree_path, archived), "a session's transcript"), (git_written(tree_path), "its git folder"),
              (claimed_at(tree_path, claims), "a claim"), (said_at(spoke) if spoke else None, "what it said")]
     signs = [sign for sign in signs if sign[0] is not None]
@@ -1426,8 +1439,112 @@ def now_stamp():
     return datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
 
 
+# Whose an entry is.
+#
+# Several sessions can work in one folder, such as a repository's main checkout with no worktrees at all: on 2026-12-04
+# thirteen did, and each one's `crew say` replaced the others', `crew claim` told the second session that the first's
+# claim was its own, and `crew release --all` gave back every session's claims. So a claim, a place in the push queue
+# and what a session says of itself carry the session that wrote them, the id Claude Code gives every command it runs
+# as CLAUDE_CODE_SESSION_ID and every hook as session_id, and an entry is a session's own only when both the folder
+# and the session match.
+
+def this_session():
+    """The id of the Claude Code session this command runs in, or None outside one, as in a person's own terminal."""
+    return os.environ.get("CLAUDE_CODE_SESSION_ID") or None
+
+
+def entry_session(entry):
+    return str(entry.get("session") or "") or None
+
+
+def entry_seconds(entry):
+    """When an entry was written, in seconds since 1970, or None: its seconds, else its minute ("since" or "at")."""
+    if isinstance(entry.get("seconds"), (int, float)):
+        return float(entry["seconds"])
+    for key in ("since", "at"):
+        try:
+            return datetime.datetime.strptime(str(entry.get(key)), "%Y-%m-%d %H:%M").timestamp()
+        except ValueError:
+            continue
+    return None
+
+
+def owned(entry, here_path, session):
+    """Whether an entry of the crew's records is the caller's own: written in the caller's folder, by the same session.
+    An entry that names no session, kept by an older bowline or written from a shell outside Claude Code, belongs to
+    its whole folder, as every entry did before; so does everything to a caller that is no session, such as the
+    person in a terminal, who can so give back a claim that a closed session left."""
+    if same(entry.get("worktree") or "") != same(here_path):
+        return False
+    theirs = entry_session(entry)
+    return not theirs or not session or theirs == session
+
+
+class OpenSessions:
+    """Which Claude Code sessions are still open, for deciding what an entry of a session that has ended is worth. A
+    session is open while `claude agents` lists it, in any state, while it is in Claude Desktop's sidebar and not
+    archived, or while its transcript was written within crew.activeMinutes, which covers a session the list leaves
+    out, such as one started from a terminal run as administrator; an entry written after the list was made counts as
+    open too. rows are what `claude agents --json` listed and at when; without them, fresh asks claude now (a second or
+    so, so only where a decision needs it) and otherwise the last look's record (sessions.json) is read. When no list
+    can be had, every session counts as open. A session that ended is the one that wrote an entry and is in none of
+    these: closed, archived, or one whose id changed while its conversation went on."""
+
+    def __init__(self, root, config, rows=None, at=None, fresh=False, desktop=None, extra=()):
+        if rows is None and fresh:
+            at = time.time()
+            rows = fetch_sessions(root, config)
+        if rows is None:
+            record = read_json(sessions_path(root), None)
+            if isinstance(record, dict) and isinstance(record.get("sessions"), list) and time.time() - (record.get("at") or 0) <= DAY:
+                rows, at = record["sessions"], record.get("at")
+        self.at = at
+        self.titles = {}
+        self.listed = None if rows is None else set(extra)
+        for row in rows or []:
+            if isinstance(row, dict) and row.get("sessionId"):
+                sid = str(row["sessionId"])
+                self.listed.add(sid)
+                name = " ".join(str(row.get("name") or "").split())
+                if name:
+                    self.titles[sid] = name
+        self.sidebar = set()
+        for record in desktop_sessions(config) if desktop is None else desktop:
+            for cli in record["cli"]:
+                if record["title"]:
+                    self.titles[cli] = record["title"]          # the app's full title; `claude agents` cuts it
+                if not record["archived"]:
+                    self.sidebar.add(cli)
+        self.minutes = settings(config).get("activeMinutes") or 30
+
+    def title(self, session):
+        return self.titles.get(session)
+
+    def gone(self, entry, now=None):
+        """Whether the session an entry names has ended. An entry that names none never has."""
+        session = entry_session(entry)
+        if not session or self.listed is None or session in self.listed or session in self.sidebar:
+            return False
+        stamp = entry_seconds(entry)
+        if stamp is not None and self.at is not None and stamp >= self.at:
+            return False
+        try:
+            wrote = os.path.getmtime(os.path.join(common.project_folder(entry["worktree"]), session + ".jsonl"))
+        except (OSError, KeyError, TypeError, ValueError):
+            wrote = None
+        now = time.time() if now is None else now
+        return not (wrote and now - wrote <= self.minutes * 60)
+
+
+def session_words(session, sessions=None):
+    """A session named for a person: its title in quotation marks and the start of its id, or the id alone."""
+    title = sessions.title(session) if sessions else None
+    return (quoted(title) + f" (session {session[:8]})") if title else f"session {session[:8]}"
+
+
 class Place:
-    """Where a crew command runs: the repository, its worktrees, this worktree, the configuration and the base."""
+    """Where a crew command runs: the repository, its worktrees, this worktree, the configuration and the base; and
+    the session it runs in, or None."""
 
     def __init__(self, start):
         self.root = common.repo_root(start)
@@ -1439,6 +1556,15 @@ class Place:
         self.here = mine(self.trees, self.root)
         self.lists = number_lists(self.config)
         self.base = base_ref(self.root, self.config)
+        self.session = this_session()
+
+    def mine(self, entry):
+        """Whether an entry is this session's own; see owned."""
+        return owned(entry, self.here["path"], self.session)
+
+    def whose(self):
+        """What owns what this command takes, in words: this session, or this worktree outside a session."""
+        return "this session" if self.session else "this worktree"
 
     def settled(self, write=True):
         """The standing claims, after dropping the ones that no longer hold; call with the lock held to write."""
@@ -1449,9 +1575,21 @@ class Place:
         return kept, dropped
 
 
+def beside(place, claims, keys=None):
+    """The claims another session holds in this worktree, of the keys given or of any: the ones whose holder may have
+    ended, which only a list of the sessions asked now can tell."""
+    return [c for c in claims if same(c.get("worktree") or "") == same(place.here["path"]) and not place.mine(c)
+            and (keys is None or fold(c["key"]) in keys)]
+
+
 def do_claim(options):
     place = Place(options.repo)
     key = options.key.strip()
+    # A claim another session of this worktree holds is refused while that session is open, and is this session's to
+    # take when it has ended, so the sessions are asked first, outside the lock, and only when that can happen.
+    sessions = None
+    if place.session and not options.new and beside(place, load_claims(place.root), {fold(key)}):
+        sessions = OpenSessions(place.root, place.config, fresh=True)
     with Lock(state_dir(place.root)):
         claims, _ = place.settled()
         if options.new:
@@ -1474,26 +1612,43 @@ def do_claim(options):
             print("bowline crew: a claim is a kind and a name with a colon between them, such as roadmap:124, note:17 "
                   "or file:src/parser.py.", file=sys.stderr)
             return 2
+        taken_over = None
         for claim in claims:
             if fold(claim["key"]) != fold(key) or not exclusive(key):
                 continue
-            if same(claim["worktree"]) == same(place.here["path"]):
+            if place.mine(claim):
                 claim["why"] = options.why or claim.get("why") or ""
+                if place.session:
+                    claim["session"] = place.session        # a claim that named no session is now this one's
                 write_json(claims_path(place.root), {"claims": claims})
-                print(f"bowline crew: {key} was already this worktree's.")
+                print(f"bowline crew: {key} was already {place.whose()}'s.")
                 return 0
             why = f": {claim['why']}" if claim.get("why") else ""
+            if same(claim["worktree"]) == same(place.here["path"]):
+                holder = entry_session(claim)
+                if sessions is not None and sessions.gone(claim):
+                    taken_over = holder
+                    continue
+                print(f"bowline crew: {key} is taken by another session in this worktree, "
+                      f"{session_words(holder, sessions)}, since {claim.get('since')}{why}. Sessions that share one "
+                      "folder are told apart by their session id. Take another, or ask that session with SendMessage.")
+                return 1
             print(f"bowline crew: {key} is taken by {holder_name(claim, place.trees)} since {claim.get('since')}{why}. "
                   "Take another, or ask that session with SendMessage.")
             return 1
-        claims = [c for c in claims if not (fold(c["key"]) == fold(key) and same(c["worktree"]) == same(place.here["path"]))]
-        claims.append({"key": key, "worktree": place.here["path"], "why": options.why or "", "since": now_stamp()})
+        claims = [c for c in claims if not (fold(c["key"]) == fold(key) and same(c["worktree"]) == same(place.here["path"])
+                                            and (place.mine(c) or entry_session(c) == taken_over))]
+        claims.append({"key": key, "worktree": place.here["path"], "session": place.session, "why": options.why or "",
+                       "since": now_stamp(), "seconds": time.time()})
         write_json(claims_path(place.root), {"claims": claims})
+    if taken_over:
+        print(f"bowline crew: {key} was held by {session_words(taken_over, sessions)} in this worktree, which is no "
+              f"longer open; it is {place.whose()}'s now.")
     if options.new:
-        print(f"bowline crew: {key} is this worktree's: no copy of {place.lists[key.split(':')[0]][0]} in any worktree, "
+        print(f"bowline crew: {key} is {place.whose()}'s: no copy of {place.lists[key.split(':')[0]][0]} in any worktree, "
               f"{place.base or 'no pushed branch'}, or claim holds a number that high. Tell the other sessions with SendMessage.")
     else:
-        print(f"bowline crew: {key} is this worktree's. Tell the other sessions with SendMessage.")
+        print(f"bowline crew: {key} is {place.whose()}'s. Tell the other sessions with SendMessage.")
     return 0
 
 
@@ -1503,24 +1658,40 @@ def do_release(options):
     if not wanted and not options.all:
         print("bowline crew: name the claims to give back, or --all for every claim of this worktree.", file=sys.stderr)
         return 2
+    # A claim another session of this worktree holds is given back by name once that session has ended, never by --all.
+    sessions = None
+    if place.session and wanted and beside(place, load_claims(place.root), wanted):
+        sessions = OpenSessions(place.root, place.config, fresh=True)
     with Lock(state_dir(place.root)):
         claims, _ = place.settled()
-        own = [c for c in claims if same(c["worktree"]) == same(place.here["path"])]
-        gone = [c for c in own if options.all or fold(c["key"]) in wanted]
+        own = [c for c in claims if place.mine(c)]
+        ended = [c for c in beside(place, claims, wanted) if sessions is not None and sessions.gone(c)] if wanted else []
+        gone = [c for c in own if options.all or fold(c["key"]) in wanted] + ended
         kept = [c for c in claims if c not in gone]
         if gone:
             write_json(claims_path(place.root), {"claims": kept})
-    others = sorted(wanted - {fold(c["key"]) for c in own})
+    others = sorted(wanted - {fold(c["key"]) for c in gone})
     if gone:
         print("bowline crew: given back: " + ", ".join(c["key"] for c in gone) + ".")
+    for claim in ended:
+        print(f"bowline crew: {claim['key']} was held by {session_words(entry_session(claim), sessions)} in this "
+              "worktree, which is no longer open.")
     for key in others:
         held = [c for c in claims if fold(c["key"]) == key]
-        if held:
-            print(f"bowline crew: {key} is {holder_name(held[0], place.trees)}'s, not this worktree's; it was left.")
+        if held and same(held[0]["worktree"]) == same(place.here["path"]):
+            print(f"bowline crew: {key} is held by another session in this worktree, "
+                  f"{session_words(entry_session(held[0]), sessions)}, not by this one; it was left.")
+        elif held:
+            print(f"bowline crew: {key} is {holder_name(held[0], place.trees)}'s, not {place.whose()}'s; it was left.")
         else:
             print(f"bowline crew: nothing holds {key}.")
+    if options.all:
+        left = beside(place, kept)
+        if left:
+            print(f"bowline crew: left the claims of other sessions in this worktree: {', '.join(c['key'] for c in left)}. "
+                  "Each session gives back its own.")
     if not gone and not others:
-        print("bowline crew: this worktree holds no claim.")
+        print(f"bowline crew: {place.whose()} holds no claim.")
     return 0
 
 
@@ -1531,16 +1702,21 @@ def said_path(root):
 
 
 def load_said(root):
-    """What each worktree's session last said of itself: a list of {worktree, words, at, seconds}."""
+    """What each session last said of itself: a list of {worktree, session, words, at, seconds}, one per session, and
+    one per worktree for an entry that names no session."""
     return [s for s in read_json(said_path(root), {}).get("said") or [] if isinstance(s, dict) and s.get("worktree")]
 
 
 def said_by(tree_path, said):
-    """What one worktree's session last said, or None."""
-    for entry in said:
-        if same(entry.get("worktree") or "") == same(tree_path):
-            return entry
-    return None
+    """What the sessions of one worktree last said, the newest first: one entry per session."""
+    found = [entry for entry in said if same(entry.get("worktree") or "") == same(tree_path)]
+    return sorted(found, key=lambda entry: -(said_at(entry) or 0))
+
+
+def newest_said(tree_path, said):
+    """What a session of one worktree said last, or None."""
+    found = said_by(tree_path, said)
+    return found[0] if found else None
 
 
 def said_at(entry):
@@ -1560,22 +1736,31 @@ def do_say(options):
     here = place.here["path"]
     if options.asks:
         return say_asks(place, words, options.clear, limit)
+    who = place.whose()
+    # The last look's list of the sessions, never asked here: the words of a session that has ended are dropped as
+    # those of a removed worktree are, and an entry written since that list is never taken for one.
+    sessions = OpenSessions(place.root, place.config)
     with Lock(state_dir(place.root)):
-        # A worktree git no longer lists has nobody left to speak for it.
+        # A worktree git no longer lists has nobody left to speak for it, and neither has a session that has ended.
         alive = {same(tree["path"]) for tree in place.trees} | {same(path) for path in place.unreachable}
-        said = [entry for entry in load_said(place.root) if same(entry["worktree"]) in alive]
-        mine_now = said_by(here, said)
-        others = [entry for entry in said if same(entry["worktree"]) != same(here)]
+        said = [entry for entry in load_said(place.root) if same(entry["worktree"]) in alive and not sessions.gone(entry)]
+
+        def own(entry):
+            # This session's words, and words that name no session, which the first session to speak replaces. From
+            # a shell outside a session, only the latter: a person's status never takes a session's away.
+            return same(entry["worktree"]) == same(here) and entry_session(entry) in (None, place.session)
+        mine_now = next((entry for entry in said_by(here, said) if own(entry)), None)
+        others = [entry for entry in said if not own(entry)]
         if options.clear:
             write_json(said_path(place.root), {"said": others})
-            print("bowline crew: taken back; this worktree says nothing now." if mine_now
-                  else "bowline crew: this worktree had said nothing.")
+            print(f"bowline crew: taken back; {who} says nothing now." if mine_now
+                  else f"bowline crew: {who} had said nothing.")
             return 0
         if not words:
             if mine_now:
-                print(f"bowline crew: this worktree said, at {mine_now.get('at')}: \"{mine_now.get('words')}\"")
+                print(f"bowline crew: {who} said, at {mine_now.get('at')}: \"{mine_now.get('words')}\"")
             else:
-                print("bowline crew: this worktree has said nothing. Say what you finished, what you wait on and what "
+                print(f"bowline crew: {who} has said nothing. Say what you finished, what you wait on and what "
                       "you ask: crew say \"<a few sentences>\"")
             return 0
         if limit and len(words) > limit:
@@ -1585,7 +1770,7 @@ def do_say(options):
                   "note. Nothing was changed.", file=sys.stderr)
             return 1                # refused, as a claim another worktree holds is: 2 is for a command that could not run
         write_json(said_path(place.root), {"said": others + [
-            {"worktree": here, "words": words, "at": now_stamp(), "seconds": time.time()}]})
+            {"worktree": here, "session": place.session, "words": words, "at": now_stamp(), "seconds": time.time()}]})
     print(f"bowline crew: said, for every session that looks with `bowline crew`: {words}")
     return 0
 
@@ -1769,7 +1954,11 @@ def hook_place(words):
     for word in words:
         if re.search(r"\bgit\b[^;&|]*\b" + word + r"\b", command):
             start = git_folder(command, word, facts.get("cwd") or os.getcwd())
-            return Place(start) if common.repo_root(start) else None
+            if not common.repo_root(start):
+                return None
+            place = Place(start)
+            place.session = str(facts.get("session_id") or "") or place.session
+            return place
     return None
 
 
@@ -1831,9 +2020,10 @@ def do_after_push(options, word="push"):
         for claim in waiting:
             why = f", for: {claim['why']}" if claim.get("why") else ""
             lines.append(f"  - {holder_name(claim, place.trees)}{why} (since {claim.get('since')})")
-    held = [c["key"] for c in claims if same(c["worktree"]) == same(here["path"])] if word == "push" else []
+    held = [c["key"] for c in claims if place.mine(c)] if word == "push" else []
     if held:
-        lines.append(f"- This worktree still holds: {', '.join(held)}. Give back what this push finished with `crew release <key>`.")
+        lines.append(f"- {place.whose().capitalize()} still holds: {', '.join(held)}. Give back what this push finished "
+                     "with `crew release <key>`.")
     if word == "push":
         lines += queue_after_push(place)
     say(lines, options.hook)
@@ -1969,6 +2159,28 @@ class Sampler(threading.Thread):
             wait = self.every
 
 
+def heavy_owners(busy, snapshot, found, by_tree):
+    """How many slots the heavy processes outside the turn take: one for each session that runs one below its own
+    process, one for each worktree of the rest, and one for all those that belong to none. Two sessions in one folder
+    that each run a full check are two checks, though they are one worktree. found is owners(); by_tree is
+    sessions_by_tree()."""
+    session_of = {s["pid"]: s["id"] for sessions in by_tree.values() for s in sessions if s.get("pid")}
+    parents = {p["pid"]: p["ppid"] for p in snapshot}
+    keys = set()
+    for process in busy:
+        pid, seen, owner = process["pid"], set(), None
+        while pid and pid not in seen:
+            if pid in session_of:
+                owner = ("session", session_of[pid])
+                break
+            seen.add(pid)
+            pid = parents.get(pid)
+        if owner is None and found.get(process["pid"]):
+            owner = ("worktree", same(found[process["pid"]]["path"]))
+        keys.add(owner)
+    return len(keys)
+
+
 def room_for(small, slots, holders, outside):
     """Whether a check may start now, as far as the slots go. A full check needs a slot that neither a turn nor a heavy
     process outside the turn takes (each worktree that runs one takes a slot); the small check runs beside them, one at
@@ -2032,9 +2244,9 @@ def do_run(options):
         holders = turn_holders(place.root, snapshot)
         managed = below([turn["pid"] for turn in holders if isinstance(turn.get("pid"), int)], snapshot)
         busy = [p for p in heavy_now(snapshot, patterns) if p["pid"] not in managed]
-        pids = session_pids(place.trees, sessions_by_tree(place.trees, cached_sessions(place.root) or [])) if busy else {}
-        found = owners(snapshot, place.trees, pids) if busy else {}
-        outside = len({same(found[p["pid"]]["path"]) if found.get(p["pid"]) else None for p in busy})
+        by_tree = sessions_by_tree(place.trees, cached_sessions(place.root) or []) if busy else {}
+        found = owners(snapshot, place.trees, session_pids(place.trees, by_tree)) if busy else {}
+        outside = heavy_owners(busy, snapshot, found, by_tree)
         room = room_for(small, slots, holders, outside)
         free = machine_memory() if room and needs and (holders or busy) else None
         short = free is not None and free["available"] < needs * ROOM
@@ -2286,13 +2498,16 @@ def queue_path(root):
     return os.path.join(state_dir(root), "queue.json")
 
 
-def load_queue(root, trees=None):
-    """The places in the push queue, first first, as [{"worktree", "why", "since", "seconds"}]; with trees given, only
-    those of worktrees that still exist."""
+def load_queue(root, trees=None, sessions=None):
+    """The places in the push queue, first first, as [{"worktree", "session", "why", "since", "seconds"}], one per
+    session, and one per worktree for a place that names no session; with trees given, only those of worktrees that
+    still exist, and with sessions (OpenSessions), only those of sessions that have not ended."""
     places = [p for p in read_json(queue_path(root), {}).get("queue") or [] if isinstance(p, dict) and p.get("worktree")]
     if trees is not None:
         alive = {same(tree["path"]) for tree in trees}
         places = [p for p in places if same(p["worktree"]) in alive]
+    if sessions is not None:
+        places = [p for p in places if not sessions.gone(p)]
     return places
 
 
@@ -2309,52 +2524,79 @@ def shared_files(record, one, other):
     return sorted(collisions(trees)) if len(trees) == 2 else []
 
 
-def queue_rows(place, record):
-    """The queue as the views show it: [{"place", "worktree", "path", "since", "why", "shares": [{"with", "files"}]}],
-    where shares names the places ahead that change a file this one changes too."""
+def queue_rows(place, record, sessions=None):
+    """The queue as the views show it: [{"place", "worktree", "path", "session", "this", "since", "why", "shares":
+    [{"with", "files", "folder"}]}], where shares names the places ahead that change a file this one changes too, and
+    those of other sessions in the same folder (folder true, files empty): they share one working tree, so no list of
+    files can tell their changes apart. A place in a folder that holds several is named with its session."""
     names = display_names(place.trees)
-    places = load_queue(place.root, place.trees)
+    sessions = OpenSessions(place.root, place.config) if sessions is None else sessions
+    places = load_queue(place.root, place.trees, sessions)
+    count = {}
+    for entry in places:
+        count[same(entry["worktree"])] = count.get(same(entry["worktree"]), 0) + 1
+
+    def name(entry):
+        folder = names.get(same(entry["worktree"]), entry["worktree"])
+        if count[same(entry["worktree"])] > 1:
+            folder += ", " + (session_words(entry_session(entry), sessions) if entry_session(entry) else "no session named")
+        return folder
     rows = []
     for index, entry in enumerate(places):
         shares = []
         for ahead in places[:index]:
+            if same(ahead["worktree"]) == same(entry["worktree"]):
+                shares.append({"with": name(ahead), "files": [], "folder": True})
+                continue
             files = shared_files(record, ahead["worktree"], entry["worktree"])
             if files:
-                shares.append({"with": names.get(same(ahead["worktree"]), ahead["worktree"]), "files": files})
-        rows.append({"place": index + 1, "worktree": names.get(same(entry["worktree"]), entry["worktree"]),
-                     "path": entry["worktree"], "since": entry.get("since"), "why": entry.get("why") or "", "shares": shares})
+                shares.append({"with": name(ahead), "files": files, "folder": False})
+        rows.append({"place": index + 1, "worktree": name(entry), "path": entry["worktree"],
+                     "session": entry_session(entry), "this": place.mine(entry), "since": entry.get("since"),
+                     "why": entry.get("why") or "", "shares": shares})
     return rows
 
 
+SAME_FOLDER = "these sessions share one working tree; agree on the files with each other"
+
+
 def shares_words(shares, before="your full checks"):
-    return " ".join(f"{share['with']} is ahead of you and changes {', '.join(share['files'])} too: rebase onto its push "
-                    f"before {before}." for share in shares)
+    return " ".join((f"{share['with']} is ahead of you in this same folder: {SAME_FOLDER}." if share.get("folder") else
+                     f"{share['with']} is ahead of you and changes {', '.join(share['files'])} too: rebase onto its push "
+                     f"before {before}.") for share in shares)
 
 
 def do_queue(options):
     place = Place(options.repo)
     here = place.here["path"]
     names = display_names(place.trees)
-    mine = names[same(here)]
+    mine = names[same(here)] + (" (this session)" if place.session else "")
+    # Asked now, a second or so beside the measuring of every worktree: the places of the sessions that have ended
+    # are dropped, and the others are named by their titles.
+    sessions = OpenSessions(place.root, place.config, fresh=True)
     if options.step == "leave":
         before = load_queue(place.root)
-        change_queue(place.root, lambda places: [p for p in places if same(p["worktree"]) != same(here)])
-        held = any(same(p["worktree"]) == same(here) for p in before)
+        change_queue(place.root, lambda places: [p for p in places if not place.mine(p)])
+        held = any(place.mine(p) for p in before)
         print(f"bowline crew: {mine} left the push queue." if held else f"bowline crew: {mine} had no place in the push queue.")
         return 0
     if options.step == "join":
         def join(places):
-            places = [p for p in places if same(p["worktree"]) in {same(t["path"]) for t in place.trees}]
+            places = [p for p in places if same(p["worktree"]) in {same(t["path"]) for t in place.trees}
+                      and not sessions.gone(p)]
             for entry in places:
-                if same(entry["worktree"]) == same(here):
+                if place.mine(entry):
                     entry["why"] = options.why or entry.get("why") or ""
+                    if place.session:
+                        entry["session"] = place.session    # a place that named no session is now this one's
                     return places
-            return places + [{"worktree": here, "why": options.why or "", "since": now_stamp(), "seconds": time.time()}]
+            return places + [{"worktree": here, "session": place.session, "why": options.why or "", "since": now_stamp(),
+                              "seconds": time.time()}]
         change_queue(place.root, join)
     record = survey(place)
-    rows = queue_rows(place, record)
+    rows = queue_rows(place, record, sessions)
     if options.step == "join":
-        row = next(r for r in rows if same(r["path"]) == same(here))
+        row = next(r for r in rows if r["this"])
         words = f"bowline crew: {mine} has place {row['place']} in the push queue."
         words += (" " + shares_words(row["shares"])) if row["shares"] else (
             " Nobody ahead of you changes a file you change." if row["place"] > 1 else " Nobody is ahead of you.")
@@ -2364,19 +2606,21 @@ def do_queue(options):
         print("bowline crew: the push queue is empty. Take a place with `crew queue join` before your full checks.")
         return 0
     print(f"bowline crew: the push queue of {place.trees[0]['path']}, first first:")
-    for line in queue_lines(rows, place.here and mine):
+    for line in queue_lines(rows, mark=True):
         print(line)
     return 0
 
 
-def queue_lines(rows, mine=None):
+def queue_lines(rows, mark=False):
+    """The queue's lines; mark names the caller's own place "this one"."""
     out = []
     for row in rows:
-        words = f"{row['place']}. {row['worktree']}" + (" (this one)" if row["worktree"] == mine else "")
+        words = f"{row['place']}. {row['worktree']}" + (" (this one)" if mark and row.get("this") else "")
         words += f", since {row['since']}" + (f": {row['why']}" if row["why"] else "")
         out += lines_of(words, "      ", "         ")
         for share in row["shares"]:
-            out += lines_of(f"shares {', '.join(share['files'])} with {share['with']}: rebase onto its push before the "
+            out += lines_of(f"shares this working tree with {share['with']}: {SAME_FOLDER}" if share.get("folder") else
+                            f"shares {', '.join(share['files'])} with {share['with']}: rebase onto its push before the "
                             "full checks", "         ", "           ")
     return out
 
@@ -2396,15 +2640,26 @@ def queue_after_push(place):
     """After a push: when the pushed branch holds this worktree's work, its place in the queue is given up, and the
     lines say who comes next and changes the same files, for the session to tell."""
     here = place.here["path"]
-    places = load_queue(place.root, place.trees)
-    index = next((i for i, p in enumerate(places) if same(p["worktree"]) == same(here)), None)
+    sessions = OpenSessions(place.root, place.config)
+    places = load_queue(place.root, place.trees, sessions)
+    index = next((i for i, p in enumerate(places) if place.mine(p)), None)
     if index is None or not pushed(here, place.base):
         return []
-    change_queue(place.root, lambda current: [p for p in current if same(p["worktree"]) != same(here)])
+    change_queue(place.root, lambda current: [p for p in current if not place.mine(p)])
     names = display_names(place.trees)
     record = cached_survey(place.root)
-    lines = [f"- {names[same(here)]}'s place in the push queue is given up, since {place.base} holds this push."]
+    whose = f"{names[same(here)]}'s" if not place.session else "This session's"
+    lines = [f"- {whose} place in the push queue is given up, since {place.base} holds this push."]
+    # A session in this same folder keeps its place: the push took every commit of the folder's HEAD, its own too,
+    # but what it has not committed is still to push. It is told nothing unless this session tells it.
+    for entry in places:
+        if same(entry["worktree"]) == same(here) and not place.mine(entry):
+            lines.append(f"- {session_words(entry_session(entry), sessions) if entry_session(entry) else 'Another session'}"
+                         " shares this working tree and keeps its place in the push queue. This push took every commit "
+                         "of the folder's HEAD, that session's too: tell it with SendMessage what went out.")
     for position, entry in enumerate(places[index + 1:]):
+        if same(entry["worktree"]) == same(here):
+            continue
         files = shared_files(record, here, entry["worktree"])
         if files:
             who = names.get(same(entry["worktree"]), entry["worktree"])
@@ -2418,10 +2673,12 @@ def queue_warning(place):
     """For crew run: the worktrees ahead of this one in the queue that change a file it changes, in words, or ''."""
     record = cached_survey(place.root)
     for row in queue_rows(place, record):
-        if same(row["path"]) == same(place.here["path"]) and row["shares"]:
-            return " ".join(f"bowline crew: {share['with']} is ahead of you in the push queue and changes "
-                            f"{', '.join(share['files'])} too. Rebase onto its push before this check, or the check runs "
-                            "on code that will change; it runs now all the same." for share in row["shares"])
+        if row["this"] and row["shares"]:
+            return " ".join((f"bowline crew: {share['with']} is ahead of you in the push queue, in this same folder: "
+                             f"{SAME_FOLDER}; the check runs on both sessions' files." if share.get("folder") else
+                             f"bowline crew: {share['with']} is ahead of you in the push queue and changes "
+                             f"{', '.join(share['files'])} too. Rebase onto its push before this check, or the check runs "
+                             "on code that will change; it runs now all the same.") for share in row["shares"])
     return ""
 
 
@@ -2939,6 +3196,16 @@ def newest(item):
     return max(stamps)
 
 
+def holder_words(entry, sessions, cli_of, open_now):
+    """The session an entry of a worktree names, as its look shows it: by the name the look gives that session, else by
+    its title and id, followed by "no longer open" when it has ended."""
+    sid = entry_session(entry)
+    match = next((s for s in sessions if sid in {s["id"]} | cli_of.get(s.get("desktop"), set())), None)
+    if match is not None:
+        return session_name(match)
+    return session_words(sid, open_now) + (", no longer open" if open_now.gone(entry) else "")
+
+
 def gather(place, record, rows, snapshot, ports, claims, dropped, spoken, asks, now, verbose=False, desktop=()):
     """The model of a look, from what was measured: the worktrees in the order the printout shows them, each with its
     group, its sessions, its processes, its claims and what it said; then what concerns more than one worktree.
@@ -2962,11 +3229,29 @@ def gather(place, record, rows, snapshot, ports, claims, dropped, spoken, asks, 
     measured = {same(tree["path"]): tree for tree in record["trees"]}
     keep = [int(p) for p in crew.get("keepPorts") or [] if str(p).isdigit()]
     listed = {str(row.get("sessionId")) for row in rows or [] if row.get("sessionId")}
+    # Which sessions are open, for what a session that has ended said and the places it took in the queue: those of
+    # the list just asked, the app's sidebar, and the sessions found by Claude Code's record of a running process.
+    open_now = OpenSessions(place.root, place.config, rows=rows, at=now, desktop=desktop,
+                            extra={s["id"] for found in by_tree.values() for s in found if s.get("id")})
+    if rows is None:
+        open_now.listed = None                              # not asked: no session counts as ended
+    cli_of = {record["desktop"]: set(record["cli"]) for record in desktop}
     items = []
     for tree in place.trees:
         key = same(tree["path"])
         m = measured.get(key) or {}
         sessions = [dict(session) for session in by_tree.get(key, [])]
+        # What each session said of itself goes under its own name; what names no session, or a session this look
+        # does not list (when the list could not be asked), stays with the worktree; a session that ended says nothing.
+        spoke = []
+        for entry in said_by(tree["path"], spoken):
+            words = {"words": entry.get("words"), "at": said_at(entry)}
+            sid = entry_session(entry)
+            match = next((s for s in sessions if sid and sid in {s["id"]} | cli_of.get(s.get("desktop"), set())), None)
+            if match is not None:
+                match.setdefault("said", words)              # the newest, since said_by gives the newest first
+            elif not open_now.gone(entry):
+                spoke.append(words)
         for session in sessions:
             # The session's own process and every process below it: what closing the session gives back.
             pid = session.get("pid")
@@ -2995,7 +3280,9 @@ def gather(place, record, rows, snapshot, ports, claims, dropped, spoken, asks, 
                               "ports": listens, "keep": [port for port in listens if port in keep]})
         stamp, what = last_sign(tree["path"], claims, spoken,
                                 {cli for session in archived.get(key, []) for cli in session["cli"]})
-        spoke = said_by(tree["path"], spoken)
+        # Who holds each claim, named when more than one session could: the sessions here, or the claims' own.
+        here_claims = [c for c in claims if same(c.get("worktree") or "") == key]
+        several = len(sessions) > 1 or len({entry_session(c) for c in here_claims if entry_session(c)}) > 1
         ahead = m.get("ahead")
         untracked, untracked_at = m.get("untracked") or 0, m.get("untrackedAt")
         item = {"name": tree["name"], "display": names[key], "path": tree["path"], "branch": tree["branch"],
@@ -3007,9 +3294,11 @@ def gather(place, record, rows, snapshot, ports, claims, dropped, spoken, asks, 
                 "untrackedOld": bool(untracked and untracked_at and now - untracked_at > old_hours * 3600),
                 "lastSign": {"at": stamp, "what": what} if stamp else None,
                 "sessions": sessions, "asks": loose, "processes": named, "otherProcesses": len(own) - len(named),
-                "claims": [{"key": c["key"], "since": c.get("since"), "why": c.get("why") or ""}
-                           for c in claims if same(c.get("worktree") or "") == key],
-                "said": {"words": spoke.get("words"), "at": said_at(spoke)} if spoke else None,
+                "claims": [{"key": c["key"], "since": c.get("since"), "why": c.get("why") or "",
+                            "session": entry_session(c),
+                            "by": holder_words(c, sessions, cli_of, open_now) if several and entry_session(c) else None}
+                           for c in here_claims],
+                "said": spoke,
                 "turn": any(same(held.get("worktree") or "") == key for held in holders),
                 "archived": archived.get(key, []),
                 # The cheap scan of two levels, for every look; prune walks a worktree that could go whole.
@@ -3057,7 +3346,7 @@ def gather(place, record, rows, snapshot, ports, claims, dropped, spoken, asks, 
                     "quiet": [by_name.get(name, name) for name in held if by_name.get(name, name) in quiet]}
                    for path, held in shared],
         "keepPorts": keep_rows,
-        "queue": queue_rows(place, record),
+        "queue": queue_rows(place, record, open_now),
         "outside": [{"pid": p["pid"], "command": shown(p["command"], 300)} for p in snapshot
                     if p["pid"] in heavy and whose.get(p["pid"]) is None],
         "turn": {"worktree": by_name.get(holder_name(turn, place.trees), holder_name(turn, place.trees)),
@@ -3218,6 +3507,8 @@ def block(item, model, verbose=False):
             asked = session["asks"]
             out += lines_of(f"asks, {ago(asked['at'], now) if asked.get('at') else 'lately'}: {quoted(asked['words'])}",
                             "        ", "          ")
+        if session.get("said"):
+            out += said_lines(session["said"], now, "        ")
     for asked in item["asks"]:
         out += lines_of(f"asks, {ago(asked['at'], now) if asked.get('at') else 'lately'}: {quoted(asked['words'])}",
                         "      ", "        ")
@@ -3242,14 +3533,18 @@ def block(item, model, verbose=False):
             out += lines_of(f"holds the turn for {kind} since {clock(turn['since'], now)}, for: {turn['command']}",
                             "      ", "        ")
     for claim in item["claims"]:
-        out += lines_of(f"{claim['key']}, since {clock(claim['since'], now)}" + (f": {claim['why']}" if claim["why"] else ""),
-                        "      claim: ", "        ")
-    if item["said"]:
-        # In quotation marks: the words are the session's own, and a status that holds "claim:" or "process:" must
-        # not read as one of the look's own lines.
-        when = ago(item["said"]["at"], now) if item["said"].get("at") else "lately"
-        out += lines_of(f"said, {when}: \"{item['said']['words']}\"", "      ", "        ")
+        out += lines_of(f"{claim['key']}, since {clock(claim['since'], now)}" + (f", by {claim['by']}" if claim.get("by") else "")
+                        + (f": {claim['why']}" if claim["why"] else ""), "      claim: ", "        ")
+    for spoke in item["said"] or []:
+        out += said_lines(spoke, now, "      ")
     return out
+
+
+def said_lines(spoke, now, indent):
+    """What a session said of itself, as the look's lines. In quotation marks: the words are the session's own, and a
+    status that holds "claim:" or "process:" must not read as one of the look's own lines."""
+    when = ago(spoke["at"], now) if spoke.get("at") else "lately"
+    return lines_of(f"said, {when}: \"{spoke['words']}\"", indent, indent + "  ")
 
 
 def idle_line(item, model):
