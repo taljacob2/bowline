@@ -11,6 +11,7 @@
     python -I scripts/bowline.py crew after-rebase [--hook]                what a rebase changed: numbers and stamps
     python -I scripts/bowline.py crew after-push [--hook]                  who waits on this worktree's push
     python -I scripts/bowline.py crew after-commit [--hook]                who waits on this worktree's commit
+    python -I scripts/bowline.py crew after-clear --hook                   a session goes on under its id after /clear
     python -I scripts/bowline.py crew refresh                              measure the worktrees again, for the record
     python -I scripts/bowline.py crew before-edit --file <path> | --hook   whether another worktree holds this file
     python -I scripts/bowline.py crew say [<words> | --clear]              what this session wants the others to know
@@ -21,7 +22,8 @@ Claude Code gives every command it runs (CLAUDE_CODE_SESSION_ID) and every hook 
 push queue and what a session says of itself are its own, and each word below about "this worktree" means this
 session in it. An entry that names no session, kept by an older bowline or written outside a session, belongs to its
 whole folder, as every entry did before, and so does everything to a command run outside a session, such as the
-person's own terminal.
+person's own terminal. A /clear gives a conversation a new id in the same Claude Code process; the hooks around it
+(after-clear) link the old id to the new one, so what the session held before the clear stays its own.
 
 Several sessions in one repository share more than they see: one machine's processor, one memory folder, one roadmap
 whose numbers each of them extends, and the ports a person's own servers listen on. This command gives each session
@@ -1450,12 +1452,104 @@ def now_stamp():
 # and the session match.
 
 def this_session():
-    """The id of the Claude Code session this command runs in, or None outside one, as in a person's own terminal."""
-    return os.environ.get("CLAUDE_CODE_SESSION_ID") or None
+    """The id of the Claude Code session this command runs in, or None outside one, as in a person's own terminal. A
+    conversation that was cleared and then resumed under its old id acts as the session the clear made of it."""
+    return current_session(os.environ.get("CLAUDE_CODE_SESSION_ID") or None)
 
 
 def entry_session(entry):
-    return str(entry.get("session") or "") or None
+    """The session an entry is of: the one that wrote it, or the id that session goes on under after a /clear."""
+    return current_session(str(entry.get("session") or "") or None)
+
+
+# A clear.
+#
+# /clear starts a conversation again under a new session id in the same Claude Code process (observed with Claude Code
+# 2.1.333 on 2026-12-04; --resume, --continue and /compact keep the id, --fork-session gives a new one to a session
+# that goes on beside the first). Read by id alone, what the session held before the clear became another session's:
+# `crew claim` refused it its own claim, and `release --all` left it, until the old id had been quiet for
+# crew.activeMinutes. The hook at the end of the old session gets reason "clear", the hook at the start of the new one
+# source "clear", and both run with the process's id in CLAUDE_PID, which nothing else in their input links. So the
+# two hooks pair up by that process id, whichever runs first, and the link from the old id to the new one is kept for
+# every repository on this machine, since a session can work in a repository other than the folder it started in.
+# Every entry's session is read through it.
+
+CLEAR_PAIR_SECONDS = 120
+CLEAR_LINK_DAYS = 30
+_LINKS = {}
+
+
+def clears_path():
+    """Where the links between a session's ids before and after a clear are kept: Claude Code's configuration folder,
+    because a process id means something only on its own machine."""
+    return os.path.join(common.config_dir(), "bowline", "crew", "cleared.json")
+
+
+def session_links():
+    """{an id before a clear: the id after it}, for the clears of the last CLEAR_LINK_DAYS on this machine. Read again
+    whenever the file changed, since a look drawn again and again outlives a clear."""
+    path = clears_path()
+    try:
+        stamp = os.path.getmtime(path)
+    except OSError:
+        return {}
+    cached = _LINKS.get(path)
+    if cached and cached[0] == stamp:
+        return cached[1]
+    links = {}
+    for old, link in (read_json(path, {}).get("links") or {}).items():
+        if isinstance(link, dict) and link.get("to"):
+            links[str(old)] = str(link["to"])
+    _LINKS[path] = (stamp, links)
+    return links
+
+
+def current_session(session):
+    """The id a session goes on under now: its own, or the one a clear gave it, through as many clears as it had."""
+    links = session_links() if session else {}
+    seen = set()
+    while session in links and session not in seen:
+        seen.add(session)
+        session = links[session]
+    return session
+
+
+def note_clear(facts):
+    """For the hooks around /clear: the end of the old session (reason "clear") and the start of the new one (source
+    "clear") each leave their id under the process's; the second to run links the two. The question the old id waited
+    on the person for is taken back, since a clear answers nothing and the new conversation asks nothing. Nothing
+    happens without CLAUDE_PID, or for any other end or start."""
+    event, session, pid = facts.get("hook_event_name"), str(facts.get("session_id") or ""), os.environ.get("CLAUDE_PID")
+    if event == "SessionEnd" and facts.get("reason") == "clear":
+        side, other = "ended", "started"
+    elif event == "SessionStart" and facts.get("source") == "clear":
+        side, other = "started", "ended"
+    else:
+        return None
+    if not session or not pid:
+        return None
+    now, path, old = time.time(), clears_path(), None
+    with Lock(os.path.dirname(path)):
+        record = read_json(path, {})
+        pending = [p for p in record.get("pending") or []
+                   if isinstance(p, dict) and now - (p.get("seconds") or 0) <= CLEAR_PAIR_SECONDS]
+        links = {k: v for k, v in (record.get("links") or {}).items()
+                 if isinstance(v, dict) and now - (v.get("seconds") or 0) <= CLEAR_LINK_DAYS * DAY}
+        match = next((p for p in pending if str(p.get("pid")) == pid and p.get(other)), None)
+        if match:
+            pending.remove(match)
+            old, new = (session, str(match[other])) if side == "ended" else (str(match[other]), session)
+            if old == new:
+                old = None
+            else:
+                links[old] = {"to": new, "seconds": now}
+        else:
+            pending.append({"pid": pid, side: session, "seconds": now})
+        write_json(path, {"pending": pending, "links": links})
+    root = common.repo_root(facts.get("cwd") or os.getcwd()) if old else None
+    if root and any(str(a.get("session") or "") == old for a in load_asks(root)):
+        change_asks(root, lambda asks: [a for a in asks if str(a.get("session") or "") != old])
+    return old
 
 
 def entry_seconds(entry):
@@ -1477,7 +1571,7 @@ def owned(entry, here_path, session):
     person in a terminal, who can so give back a claim that a closed session left."""
     if same(entry.get("worktree") or "") != same(here_path):
         return False
-    theirs = entry_session(entry)
+    theirs, session = entry_session(entry), current_session(session)
     return not theirs or not session or theirs == session
 
 
@@ -1966,7 +2060,7 @@ def hook_place(words):
             if not common.repo_root(start):
                 return None
             place = Place(start)
-            place.session = str(facts.get("session_id") or "") or place.session
+            place.session = current_session(str(facts.get("session_id") or "") or None) or place.session
             return place
     return None
 
@@ -3896,6 +3990,8 @@ def main(argv=None):
     for name in ("after-rebase", "after-push", "after-commit"):
         p = sub.add_parser(name)
         p.add_argument("--hook", action="store_true", help="read a PostToolUse hook's JSON on standard input; always exit 0")
+    p = sub.add_parser("after-clear", help="for the hooks around /clear: the session goes on under its new id")
+    p.add_argument("--hook", action="store_true", help="read a SessionEnd or SessionStart hook's JSON on standard input; always exit 0")
     sub.add_parser("refresh", help="measure the worktrees again and keep the result, printing nothing")
     p = sub.add_parser("before-edit", help="whether another worktree holds a file: changed, committed or claimed there")
     p.add_argument("--file", help="the file to ask about")
@@ -3912,6 +4008,13 @@ def main(argv=None):
     if options.action == "before-edit":
         import crew_edit                    # imported here, because crew_edit imports this module
         return crew_edit.do_before_edit(options)
+    if options.action == "after-clear":
+        try:
+            if options.hook:
+                note_clear(json.load(sys.stdin))
+        except BaseException:  # noqa: BLE001 - a hook must never stop a clear
+            pass
+        return 0
     after = {"after-rebase": do_after_rebase, "after-push": lambda o: do_after_push(o, "push"),
              "after-commit": lambda o: do_after_push(o, "commit")}
     if getattr(options, "hook", False):

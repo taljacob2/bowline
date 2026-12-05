@@ -52,7 +52,8 @@ gives the same as data.
 - **Two sessions in one worktree** are both listed, with a warning when both are busy: they may change the same
   files. Ask the person which of them keeps the worktree. Where several sessions work in one folder on purpose, such
   as a main checkout with no worktrees, bowline tells them apart by their session id: each has its own claims, its
-  own status, shown under its name, and its own place in the push queue.
+  own status, shown under its name, and its own place in the push queue. A `/clear` gives a session a new id, and
+  bowline's hooks carry its claims, status and place over to it; a fork is a session of its own.
 - **Each session's memory** is beside its name: its own process and every process it started.
 - **A session's own command.** Claude Code calls a session idle as soon as its turn ends, even while a command it
   started in the background still runs, such as a long push. The look finds each such command below the session's

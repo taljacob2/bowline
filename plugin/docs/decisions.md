@@ -1809,8 +1809,8 @@ no session, so a person's status never takes a session's away.
 **A session that has ended.** A session counts as open while `claude agents` lists it in any state, while it is in
 Claude Desktop's sidebar and not archived, or while its transcript was written within `crew.activeMinutes`, which
 covers a session the list leaves out, such as one started from a terminal run as administrator. An entry written
-after the list was made is never taken for an ended session's. Should a session's id change while its conversation
-goes on, as a clear may do (not checked), its old id ends the same way. The words and the queue place of an ended
+after the list was made is never taken for an ended session's. A session whose id a `/clear` changed has not ended:
+its old id is read as its new one (see "A clear", below). The words and the queue place of an ended
 session are dropped, as those of a removed worktree are. A claim is not: a claimed number must stay taken until it
 reaches the pushed branch, whatever became of the session that took it. It falls to its folder instead, and another
 session there may take it over, which says whose it was, or give it back by name; `release --all` gives back the
@@ -1848,6 +1848,34 @@ the session that claims it again; a worktree whose claim an ended session holds 
 session has its own place in the queue and leaves only its own; a push gives up the pushing session's place and names
 the other; two sessions in one folder that each run a heavy check take two slots; and the warning before an edit
 names another session's claim in a repository with no worktrees, once per session and file. Run on the scripts of
-0.21.0, eleven of the twelve fail; the twelfth, about prune, is a guarantee that was kept. Not tried in live
-sessions: whether Claude Code keeps `CLAUDE_CODE_SESSION_ID` unchanged across a compaction and a resume, which the
-fallback above relies on only when the id does change.
+0.21.0, eleven of the twelve fail; the twelfth, about prune, is a guarantee that was kept. Whether the id stays the
+same through a compaction, a resume and a clear was left untried in live sessions that day; it was tried the next
+day, below.
+
+**A clear, 2026-12-05.** Asked by the person to try what the entry above left untried, the session that built it ran
+headless sessions (`claude -p` 2.1.333 on Windows, with stream-json input so that one process takes several
+messages) in a scratch repository whose hooks saved what Claude Code gave them. `--resume`, `--continue` and
+`/compact` kept the id, and so did the automatic compaction of the Claude Desktop session that built this.
+`--fork-session` gave a new id, as documented, to a session that goes on beside the first. `/clear` gave a new id in
+the same process: the SessionEnd hook got the old id with reason `clear`, the SessionStart hook the new one with
+source `clear` and nothing that names the old, and every hook and tool after it saw the new id. Run on the code
+pushed the day before, in one live process, the session that cleared was refused its own claim as "another session in
+this worktree", and `release --all` left it there: the regression the entry above had guarded against only in
+words, for every session that clears, a lone session in a worktree of its own included, which 0.21.0 never had. The
+person answered "yes" to the fix proposed then. Both hooks run with the Claude Code process's id in `CLAUDE_PID`, the
+same before and after the clear, so `crew after-clear --hook` runs at both, and the second to run, whichever it is,
+links the old id to the new one. The link is kept for 30 days in Claude Code's configuration folder, not in a
+repository, because a process id means something only on its own machine and a session may hold claims in a
+repository other than the folder it started in; every entry's session is read through it, so a claim, a status and a
+place in the queue go on with the session in every repository at once, with nothing rewritten. The question the old
+id waited on the person for is taken back, since a clear answers nothing. The caller's own id is read through the
+link too, so a conversation resumed under its old id after the clear acts as the session the clear made of it, and
+is not refused what it held. A fork is linked to nothing: the session it
+came from goes on, and what it holds stays its own. Not chosen: rewriting the old id's entries at the clear, which
+reaches only the repository the session started in; reading the link from the process's record that `claude agents`
+gives, which shows only the current id. Three tests play the hooks in both orders, a chain of two clears, and a pair
+that must not link: another process, no process id, an end or a start that is not a clear, and an end older than two
+minutes. With this round's plugin loaded by `--plugin-dir` in one live process, a session claimed a file and said its
+status, cleared, and was then told the file "was already this session's", saw its status as its own, and gave the
+claim back with `release --all`. Not tried: Claude Desktop's own clear, which no record of the app's sessions on the
+first user's machine shows having changed an id.

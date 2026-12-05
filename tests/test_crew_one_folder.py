@@ -267,5 +267,92 @@ class EditTests(OneFolderCase):
         self.assertIn("this repository has one worktree", out)
 
 
+C, D = "cccccccc-3333-4333-8333-333333333333", "dddddddd-4444-4444-8444-444444444444"
+
+
+class ClearTests(OneFolderCase):
+    """/clear starts the conversation again under a new id in the same Claude Code process (CLAUDE_PID). The hook at
+    the end of the old session and the one at the start of the new one pair up by the process id, whichever runs
+    first, and the old id's claims, words and place in the queue become the new id's."""
+
+    def clear_hook(self, event, session, pid, word="clear"):
+        facts = {"hook_event_name": event, "session_id": session, "cwd": self.repo,
+                 ("reason" if event == "SessionEnd" else "source"): word}
+        env = dict(os.environ)
+        env.pop("CLAUDE_CODE_SESSION_ID", None)
+        env.pop("CLAUDE_PID", None)
+        if pid:
+            env["CLAUDE_PID"] = str(pid)
+        result = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, "bowline.py"), "crew", "after-clear", "--hook"],
+                                input=json.dumps(facts), cwd=self.root, capture_output=True, text=True,
+                                encoding="utf-8", env=env)
+        self.assertEqual((result.returncode, result.stdout), (0, ""), result.stderr)
+
+    def clear(self, old, new, pid=4242, start_first=False):
+        steps = [("SessionEnd", old), ("SessionStart", new)]
+        for event, session in (reversed(steps) if start_first else steps):
+            self.clear_hook(event, session, pid)
+
+    def test_a_cleared_session_keeps_its_claims_words_place_and_drops_its_question(self):
+        self.assertEqual(self.crew("claim", "file:src/parser.py", "--why", "the parser", session=A)[0], 0)
+        self.crew("say", "A: the parser.", session=A)
+        self.assertEqual(self.crew("queue", "join", "--why", "the parser", session=A)[0], 0)
+        crew.write_json(os.path.join(self.repo, ".git", "bowline", "crew", "asks.json"),
+                        {"asks": [{"worktree": self.repo, "session": A, "words": "Shall I push?", "seconds": 1.0e10,
+                                   "by": "reply"}]})
+        self.clear(A, C)
+        self.listed(C, B)                                                           # Claude Code lists the new id
+        self.assertEqual(crew.load_asks(self.repo), [])                              # a clear answers nothing
+        code, out, _ = self.crew("claim", "file:src/parser.py", "--why", "the parser, again", session=C)
+        self.assertEqual(code, 0, out)
+        self.assertIn("was already this session's", out)
+        self.assertEqual([c["session"] for c in self.state("claims.json")["claims"]], [C])
+        code, out, _ = self.crew("claim", "file:src/parser.py", session=B)            # the other session is still refused
+        self.assertEqual(code, 1, out)
+        self.assertIn("session cccccccc", out)                                       # named by its new id
+        sessions = {s["id"]: s for s in self.main_item(self.model())["sessions"]}
+        self.assertEqual(sessions[C]["said"]["words"], "A: the parser.")
+        code, out, _ = self.crew("queue", session=C)
+        self.assertIn("1. the main checkout (this one)", out)
+        self.assertEqual(len(self.state("queue.json")["queue"]), 1)
+        code, out, _ = self.crew("release", "--all", session=C)
+        self.assertIn("given back: file:src/parser.py.", out)
+        self.assertNotIn("left the claims", out)
+
+    def test_the_start_may_run_before_the_end_and_clears_chain(self):
+        self.crew("claim", "note:17", session=A)
+        self.clear(A, C, start_first=True)
+        self.clear(C, D, pid=4343)
+        self.assertEqual(crew.entry_session({"session": A}), D)                      # read in this process, from any repository
+        self.listed(D, B)
+        # The cleared conversation, resumed under its old id, acts as the session the clears made of it.
+        self.assertEqual(self.crew("claim", "note:18", session=A)[0], 0)
+        self.assertIn("was already this session's", self.crew("claim", "note:18", session=A)[1])
+        self.assertIn("was already this session's", self.crew("claim", "note:18", session=D)[1])
+        code, out, _ = self.crew("release", "--all", session=D)
+        self.assertIn("given back: note:17, note:18.", out)
+
+    def test_nothing_is_linked_across_processes_without_a_process_id_or_for_another_end(self):
+        self.crew("claim", "note:17", session=A)
+        self.clear_hook("SessionEnd", A, 4242)
+        self.clear_hook("SessionStart", C, 4343)                                     # another process
+        self.clear_hook("SessionEnd", A, None)
+        self.clear_hook("SessionStart", C, None)                                     # no CLAUDE_PID
+        self.clear_hook("SessionEnd", A, 4444, word="other")
+        self.clear_hook("SessionStart", C, 4444, word="startup")                     # not a clear
+        self.assertEqual(crew.entry_session({"session": A}), A)
+        self.listed(C, B)
+        code, out, _ = self.crew("claim", "note:17", session=C)                      # A is another session to C, one
+        self.assertIn("was held by session aaaaaaaa in this worktree, which is no longer open", out)   # that ended
+        # An end left waiting longer than a clear takes is not paired with a later start of the same process.
+        with open(crew.clears_path(), encoding="utf-8") as handle:
+            record = json.load(handle)
+        for entry in record["pending"]:
+            entry["seconds"] -= crew.CLEAR_PAIR_SECONDS + 1
+        crew.write_json(crew.clears_path(), record)
+        self.clear_hook("SessionStart", C, 4242)
+        self.assertEqual(crew.entry_session({"session": A}), A)
+
+
 if __name__ == "__main__":
     unittest.main()

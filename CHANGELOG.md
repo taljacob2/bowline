@@ -23,8 +23,13 @@ bowline measures against are Claude Code's, not bowline's. When a limit moves, `
   its folder, where another session may take it or give it back by name, while the words and the queue place of an
   ended session are dropped. `crew prune` still counts every claim and place of a worktree, whichever session holds
   it. In `crew --json`, each session carries its own `said`, a worktree's `said` is now a list of what no listed
-  session said, and each claim and place in the queue names its `session`. No Claude Code limit moved, and no
-  command, hook or setting is new.
+  session said, and each claim and place in the queue names its `session`. A `/clear` gives the conversation a new
+  session id in the same Claude Code process, which made the session's own claims another session's until the old id
+  had been quiet for `crew.activeMinutes`; two new hooks, at the end of the cleared session and the start of the new
+  one, pair up by Claude Code's process id (`CLAUDE_PID`) and run the new command `crew after-clear --hook`, which
+  links the old id to the new one in Claude Code's configuration folder, so the session keeps its claims, its words
+  and its place, and the question it waited on is taken back. `--resume`, `--continue` and `/compact` keep the id,
+  tried live. No Claude Code limit moved, and no setting is new.
 - **A question followed by a line or two still waits for you.** A reply that asked you a question and then added a
   line, such as a standing list of the plans that wait for you ("Your plans still waiting: #93, #94, #85, #95 v2."),
   the question's choices or a remark, was not recorded as asking, because the hook after a reply read only the last

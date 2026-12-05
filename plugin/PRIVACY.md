@@ -73,6 +73,10 @@ Nothing else bowline does reaches the network.
 - For the check before an edit, in the repository's own git folder: which warnings each session has already heard
   (the session's random identifier, the file's path and the worktrees named), kept for a day, and a marker while
   the worktrees are being measured.
+- When a session clears its conversation with `/clear`, which gives it a new session id: its id before and after the
+  clear, Claude Code's process id and the time, in Claude Code's configuration folder (`bowline/crew/cleared.json`),
+  so that the crew counts what the session claimed and said before the clear as its own. A link is kept for 30 days;
+  nothing of it is sent.
 - A hook entry in Claude Code's settings file, only when you run `memory setup` without the plugin.
 
 ## Personal data
