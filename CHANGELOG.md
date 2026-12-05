@@ -4,7 +4,11 @@ Every version names the date its facts were last checked against the Claude Code
 bowline measures against are Claude Code's, not bowline's. When a limit moves, `plugin/defaults.json` and
 `plugin/docs/facts.md` change together and the entry here says which.
 
-## Unreleased
+## 0.22.1 (2026-12-05)
+
+A fix to the hook before a prompt, which Claude Code cancelled five times past its ten seconds. No Claude Code
+limit moved, and no command, hook or setting is new; `docs/facts.md` gains one row, observed: what happens to a
+hook that runs past its limit.
 
 - **The hook before a prompt fits its ten seconds.** Claude Code cancels the hook before a prompt after ten seconds
   and drops everything it printed. Between 2026-11-21 and 2026-12-01 it did so five times, twice at the person's
@@ -22,9 +26,6 @@ bowline measures against are Claude Code's, not bowline's. When a limit moves, `
     the repository's shared git folder is. It now asks once per run, so git starts three times.
   - After five seconds of its own, the hook leaves out its slowest part, the line that names a session that has just
     appeared. The next prompt says it instead.
-
-  No setting is new, and no Claude Code limit moved. `docs/facts.md` gains one row, observed: what happens to a hook
-  that runs past its limit.
 
 ## 0.22.0 (2026-12-05)
 
