@@ -81,3 +81,23 @@ On Windows a case cannot be given a shell without WSL, so a session in the repla
 Code's own tools and never runs `bowline decisions find`. The lookup is tested apart, in `tests/test_decisions.py`, and
 `tests/test_replay.py` builds the made-up repository and checks that the lookup finds in it what a session should
 have read.
+
+# When a session's id changes
+
+`evals/session_ids.py` plays, in real Claude Code sessions, when a session's id changes and whether bowline's crew
+keeps what a session held. The crew tells the sessions of one folder apart by that id, and on 2026-12-04 a `/clear`,
+which gives a conversation a new one, made a session's own claims another session's; `plugin/docs/decisions.md` has
+the story, in the entry of that day and its paragraph "A clear, 2026-12-05".
+
+```
+python -I evals/session_ids.py --run
+```
+
+It starts three short headless sessions on your account, on haiku and capped at 0.50 dollars each (`--model`,
+`--max-budget-usd`), in a scratch repository in the temporary folder, with this repository's `plugin/` loaded and your
+own settings left out. One session claims a file and says its status, clears, and is then asked for both again; it
+compacts; a second process resumes it and a third forks it. Each check is printed as held or failed, with what was
+seen, and the exit code is 1 when one failed. A run on 2026-12-05 cost less than a cent, and all eight checks held on
+Claude Code 2.1.333. It leaves Claude Code's transcripts of those sessions, and the link bowline keeps after the
+clear, in Claude Code's configuration folder; `--keep` keeps the scratch folder with what the hooks were given.
+Without `--run` it starts nothing. CI does not run it.
