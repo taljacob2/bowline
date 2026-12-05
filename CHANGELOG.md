@@ -4,7 +4,13 @@ Every version names the date its facts were last checked against the Claude Code
 bowline measures against are Claude Code's, not bowline's. When a limit moves, `plugin/defaults.json` and
 `plugin/docs/facts.md` change together and the entry here says which.
 
-## Unreleased
+## 0.22.0 (2026-12-05)
+
+Sessions that share one folder are told apart, and keep what they hold across a `/clear`; a question followed by a
+line or two still waits for you. New: two hooks around a `/clear` (SessionEnd and SessionStart, with the matcher
+`clear`) and the command `bowline crew after-clear --hook`; no setting is new. No Claude Code limit moved;
+`docs/facts.md` gains one row, observed. Beside the plugin, `evals/session_ids.py` plays in real sessions when a
+session's id changes and whether the crew keeps what a session held.
 
 - **Sessions that share one folder are told apart.** Several sessions can work in one checkout with no worktree of
   their own; on 2026-12-04 thirteen did in one repository's main checkout. `bowline crew` kept a claim, a place in the
