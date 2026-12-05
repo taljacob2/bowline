@@ -162,6 +162,9 @@ WINDOWS = os.name == "nt"
 # How a numbered item starts when a repository names a list without a pattern: "12. ", "- **12. ", "#12:".
 NUMBER_PATTERN = r"^\s*(?:[-*]\s+)?(?:\*\*)?#?(\d+)[.):]"
 LOCK_WAIT_SECONDS = 10
+# How long a hook waits for the lock. A hook has a time limit of its own, ten seconds for the one before a prompt, and
+# Claude Code drops everything a hook said when it runs past it, so a hook never waits as long as a command may.
+HOOK_LOCK_SECONDS = 2
 LOCK_STALE_SECONDS = 30
 TIMED_OUT = 3
 
@@ -189,11 +192,7 @@ def git(folder, *args):
 
 def state_dir(root):
     """Where the claims and the turn live: the repository's git folder, which every worktree shares, never committed."""
-    dot = os.path.join(root, ".git")
-    if os.path.isdir(dot):
-        return os.path.join(os.path.normpath(dot), "bowline", "crew")
-    code, out = git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")
-    folder = os.path.normpath(out.strip()) if code == 0 and out.strip() else os.path.normpath(dot)
+    folder = common.git_common_dir(root) or os.path.normpath(os.path.join(root, ".git"))
     return os.path.join(folder, "bowline", "crew")
 
 
@@ -1296,14 +1295,16 @@ def live_commands(pid, by_pid, children, skip=(), tree_path=None):
 
 class Lock:
     """One writer of the crew's records at a time, across sessions: a file made only when it does not exist. A lock a
-    stopped command left behind is taken over once it is older than any honest use of it."""
+    stopped command left behind is taken over once it is older than any honest use of it. wait is how long to try
+    before giving up with SystemExit; a hook gives HOOK_LOCK_SECONDS."""
 
-    def __init__(self, folder):
+    def __init__(self, folder, wait=LOCK_WAIT_SECONDS):
         self.path = os.path.join(folder, "lock")
+        self.wait = wait
 
     def __enter__(self):
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
-        deadline = time.time() + LOCK_WAIT_SECONDS
+        deadline = time.time() + self.wait
         while True:
             try:
                 os.close(os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
@@ -1517,8 +1518,10 @@ def current_session(session):
 def note_clear(facts):
     """For the hooks around /clear: the end of the old session (reason "clear") and the start of the new one (source
     "clear") each leave their id under the process's; the second to run links the two. The question the old id waited
-    on the person for is taken back, since a clear answers nothing and the new conversation asks nothing. Nothing
-    happens without CLAUDE_PID, or for any other end or start."""
+    on the person for is taken back, since a clear answers nothing and the new conversation asks nothing; for that the
+    repository's lock is waited for only HOOK_LOCK_SECONDS, after the link is written under its own lock, and a
+    question left by a lock still held is taken back at the new id's next prompt (clear_asks reads it through the
+    link). Nothing happens without CLAUDE_PID, or for any other end or start."""
     event, session, pid = facts.get("hook_event_name"), str(facts.get("session_id") or ""), os.environ.get("CLAUDE_PID")
     if event == "SessionEnd" and facts.get("reason") == "clear":
         side, other = "ended", "started"
@@ -1548,7 +1551,7 @@ def note_clear(facts):
         write_json(path, {"pending": pending, "links": links})
     root = common.repo_root(facts.get("cwd") or os.getcwd()) if old else None
     if root and any(str(a.get("session") or "") == old for a in load_asks(root)):
-        change_asks(root, lambda asks: [a for a in asks if str(a.get("session") or "") != old])
+        change_asks(root, lambda asks: [a for a in asks if str(a.get("session") or "") != old], HOOK_LOCK_SECONDS)
     return old
 
 
@@ -1891,9 +1894,9 @@ def load_asks(root):
     return [a for a in read_json(asks_path(root), {}).get("asks") or [] if isinstance(a, dict) and a.get("worktree")]
 
 
-def change_asks(root, change):
+def change_asks(root, change, wait=LOCK_WAIT_SECONDS):
     """Changes the questions under the crew's lock: change takes the list and returns the new one."""
-    with Lock(state_dir(root)):
+    with Lock(state_dir(root), wait):
         asks = change(load_asks(root))
         write_json(asks_path(root), {"asks": asks})
     return asks
@@ -1924,7 +1927,9 @@ def question_in(text):
 def note_reply(facts):
     """For the Stop hook: when the reply that just ended asks the person a question, record that its session waits for
     them; when it does not, take back what an earlier reply of the same session recorded. Claude Code gives the reply's
-    text as last_assistant_message, and nothing else of it is kept. crew.asksFromReply false turns this off."""
+    text as last_assistant_message, and nothing else of it is kept. crew.asksFromReply false turns this off. The lock is
+    waited for only HOOK_LOCK_SECONDS; past that, SystemExit, and the record is left as it was until the next reply.
+    An entry's session is read through the link a /clear made, as everywhere."""
     root = common.repo_root(facts.get("cwd") or os.getcwd())
     session = str(facts.get("session_id") or "")
     message = facts.get("last_assistant_message")
@@ -1933,30 +1938,33 @@ def note_reply(facts):
     if not settings(common.load_config(root)).get("asksFromReply", True):
         return
     words = question_in(message)
-    earlier = any(a.get("session") == session and a.get("by") == "reply" for a in load_asks(root))
+    current = current_session(session)
+    earlier = any(entry_session(a) == current and a.get("by") == "reply" for a in load_asks(root))
     if not words and not earlier:
         return
 
     def change(asks):
-        kept = [a for a in asks if not (a.get("session") == session and a.get("by") == "reply")]
+        kept = [a for a in asks if not (entry_session(a) == current and a.get("by") == "reply")]
         if words:
             kept.append({"worktree": root, "session": session, "words": words, "seconds": time.time(), "by": "reply"})
         return kept
-    change_asks(root, change)
+    change_asks(root, change, HOOK_LOCK_SECONDS)
 
 
 def clear_asks(facts):
     """For the hook before a prompt: the person has answered, so this session's questions are taken back, and any in
-    its worktree that name no session."""
+    its worktree that name no session. The lock is waited for only HOOK_LOCK_SECONDS; past that, SystemExit, and the
+    question stays listed until the session's next reply, which records anew whether it asks one. An entry's session is
+    read through the link a /clear made, so a question the clear's hook could not take back goes at the next prompt."""
     root = common.repo_root(facts.get("cwd") or os.getcwd())
-    session = str(facts.get("session_id") or "")
+    session = current_session(str(facts.get("session_id") or "") or None)
     if not root:
         return
 
     def answered(entry):
-        return (session and entry.get("session") == session) or (not entry.get("session") and same(entry["worktree"]) == same(root))
+        return (session and entry_session(entry) == session) or (not entry.get("session") and same(entry["worktree"]) == same(root))
     if any(answered(entry) for entry in load_asks(root)):
-        change_asks(root, lambda asks: [entry for entry in asks if not answered(entry)])
+        change_asks(root, lambda asks: [entry for entry in asks if not answered(entry)], HOOK_LOCK_SECONDS)
 
 
 def say_asks(place, words, clear, limit):

@@ -4,6 +4,28 @@ Every version names the date its facts were last checked against the Claude Code
 bowline measures against are Claude Code's, not bowline's. When a limit moves, `plugin/defaults.json` and
 `plugin/docs/facts.md` change together and the entry here says which.
 
+## Unreleased
+
+- **The hook before a prompt fits its ten seconds.** Claude Code cancels the hook before a prompt after ten seconds
+  and drops everything it printed. Between 2026-11-21 and 2026-12-01 it did so five times, twice at the person's
+  answer to a question, so the first reminder about recording a decision was lost each time. On a quiet machine the
+  hook takes under a second, a median of 0.7 seconds over 110 prompts. Four changes:
+  - At an answer, the hook takes the session's question off the crew's list under the crew's lock. A command waits
+    ten seconds for that lock, as long as this whole hook may run. The hook now waits two seconds, and so do the hook
+    after a reply and the hook at a `/clear` when it takes the old id's question back. When the lock is still held,
+    the hook says its lines anyway, and the question stays listed until the next prompt or reply.
+  - The hooks before a prompt and after a reply read a question's session through the link a `/clear` made, as every
+    other entry is read. Before, a question that the clear's hook could not take back stayed in the crew's record,
+    and nothing took it back; the look showed it as a question of the worktree whenever claude could not list the
+    sessions.
+  - From a worktree, the hook started git seven times on every prompt, five of them to ask the same question: where
+    the repository's shared git folder is. It now asks once per run, so git starts three times.
+  - After five seconds of its own, the hook leaves out its slowest part, the line that names a session that has just
+    appeared. The next prompt says it instead.
+
+  No setting is new, and no Claude Code limit moved. `docs/facts.md` gains one row, observed: what happens to a hook
+  that runs past its limit.
+
 ## 0.22.0 (2026-12-05)
 
 Sessions that share one folder are told apart, and keep what they hold across a `/clear`; a question followed by a

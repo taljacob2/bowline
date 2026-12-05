@@ -2,17 +2,22 @@
 a number that appears twice and a stale stamp after a rebase, who waits on a push, the wait for a quiet machine and the
 turn, the line at a session's start when another session is at work, and memory lines lost between two sessions."""
 
+import contextlib
+import io
 import json
 import os
 import subprocess
 import sys
 import time
 import unittest
+from unittest import mock
 
 from support import SCRIPTS, ScratchRepo, age_git_folder, git, read, write
 
-import common  # noqa: E402 - support puts the scripts on the path
+import autosplit  # noqa: E402 - support puts the scripts on the path
+import common  # noqa: E402
 import crew  # noqa: E402
+import doctor  # noqa: E402
 
 ROOT = "# Root\n\n## Compact Instructions\n\nKeep.\n\n## Memory between sessions\n\nShort.\n"
 ROADMAP = "# Roadmap\n\n## Next\n\n1. **One.** First.\n2. **Two.** Second.\n3. **Three.** Third.\n"
@@ -401,6 +406,45 @@ class CrewTests(ScratchRepo):
         os.remove(os.path.join(common.project_folder(self.repo), "a-second-session-in-this-folder.jsonl"))
         os.remove(os.path.join(common.project_folder(self.other), "theirs.jsonl"))
         self.assertEqual(self.brief(start), (0, "", ""))
+
+    def test_a_slow_prompt_leaves_the_arrival_for_the_next_one(self):
+        # Claude Code cancels the hook before a prompt after ten seconds and drops all it said; on a busy machine it
+        # did, five times between 2026-11-21 and 2026-12-01. Past PROMPT_BUDGET_SECONDS of its own the hook leaves out
+        # its slowest part, the line about a session that appeared, and the next prompt says it.
+        mine = self.transcript(self.repo, "mine")
+        self.quiet_git_folder(self.other, 120)
+        self.brief(json.dumps({"hook_event_name": "SessionStart", "transcript_path": mine, "cwd": self.repo}))
+        self.transcript(self.other, "theirs")
+        prompt = {"hook_event_name": "UserPromptSubmit", "transcript_path": mine, "cwd": self.repo}
+
+        def pending(seconds_ago):
+            out = io.StringIO()
+            with mock.patch.object(doctor, "hook_input", return_value=dict(prompt)),                     mock.patch.object(doctor, "STARTED", time.monotonic() - seconds_ago), contextlib.redirect_stdout(out):
+                self.assertEqual(doctor.main(["--pending", "--no-memory"]), 0)
+            return out.getvalue()
+        self.assertEqual(pending(doctor.PROMPT_BUDGET_SECONDS + 1), "")
+        self.assertIn("1 other Claude Code session has started to work in this repository since you were last told: "
+                      "in .claude/worktrees/other.", pending(0))
+        self.assertEqual(pending(0), "")                                         # and then only once
+
+    def test_git_is_asked_for_the_shared_git_folder_once_per_run(self):
+        # The hook before a prompt asked git the same question five times on every prompt, from a worktree, and every
+        # program it starts costs more on a busy machine.
+        common.forget_layout()
+        asked = []
+        run = subprocess.run
+
+        def counted(command, *args, **kwargs):
+            asked.append(command)
+            return run(command, *args, **kwargs)
+        with mock.patch.object(subprocess, "run", counted):
+            folders = [crew.state_dir(self.other) for _ in range(3)] + [autosplit.state_dir(self.other)]
+        shared = os.path.join(self.repo, ".git", "bowline")
+        self.assertEqual([crew.same(folder) for folder in folders],
+                         [crew.same(os.path.join(shared, "crew"))] * 3 + [crew.same(os.path.join(shared, "autosplit"))])
+        self.assertEqual(len([command for command in asked if "--git-common-dir" in command]), 1)
+        self.assertEqual(crew.state_dir(self.repo), os.path.join(os.path.normpath(os.path.join(self.repo, ".git")),
+                                                                 "bowline", "crew"))   # a main checkout: no git at all
 
 
 class WrapTests(unittest.TestCase):

@@ -319,6 +319,26 @@ class ClearTests(OneFolderCase):
         self.assertIn("given back: file:src/parser.py.", out)
         self.assertNotIn("left the claims", out)
 
+    def test_a_question_the_clear_left_is_taken_back_at_the_next_prompt(self):
+        # The hook at a clear waits only two seconds for the repository's lock, as every hook does. When another session
+        # holds it longer, the old id's question stays in the record, which the look shows as a question of the worktree
+        # whenever claude cannot list the sessions; the new id's next prompt takes it back, reading it through the link
+        # like every other entry.
+        crew.write_json(os.path.join(self.repo, ".git", "bowline", "crew", "asks.json"),
+                        {"asks": [{"worktree": self.repo, "session": A, "words": "Shall I push?", "seconds": 1.0e10,
+                                   "by": "reply"}]})
+        lock = os.path.join(self.repo, ".git", "bowline", "crew", "lock")
+        write(lock, "")                                                              # another session is writing
+        self.clear(A, C)
+        self.assertEqual([entry["session"] for entry in crew.load_asks(self.repo)], [A])
+        os.remove(lock)
+        prompt = {"hook_event_name": "UserPromptSubmit", "session_id": C, "cwd": self.repo, "prompt": "go on"}
+        result = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, "doctor.py"), "--pending", "--no-memory"],
+                                input=json.dumps(prompt), cwd=self.root, capture_output=True, text=True,
+                                encoding="utf-8", env=dict(os.environ))
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.assertEqual(crew.load_asks(self.repo), [])
+
     def test_the_start_may_run_before_the_end_and_clears_chain(self):
         self.crew("claim", "note:17", session=A)
         self.clear(A, C, start_first=True)

@@ -66,6 +66,8 @@ import sys
 import threading
 import time
 
+# When this run began, before the other modules load; the hook before a prompt measures its time from here.
+STARTED = time.monotonic()
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import autosplit  # noqa: E402
 import budget  # noqa: E402
@@ -582,6 +584,15 @@ def asked_question(facts, pending, workspace, roots, watch_path):
     return None
 
 
+# Claude Code cancels the hook before a prompt after 10 seconds and drops everything it printed. Past this many seconds
+# of its own, the hook leaves out the line that names a session that appeared, its slowest part (git and a look into
+# every worktree); that line is said at the next prompt instead, since the record of the places named is left as it was.
+# The rest of the ten seconds is for starting node and Python, which this clock does not see. On a quiet machine the
+# whole hook takes under a second (a median of 0.7 seconds over 110 prompts); on a busy one it took from 5 to 9 seconds
+# seven times, and five times it ran past the limit and its words were lost (2026-11-21 to 2026-12-01).
+PROMPT_BUDGET_SECONDS = 5
+
+
 def do_watch(options):
     """The Stop hook (--watch) and the UserPromptSubmit hook (--pending). Prints nothing when there is nothing new.
     After a reply that asks the person a question in its last three lines (crew.question_in), the crew records that
@@ -591,8 +602,8 @@ def do_watch(options):
     facts = hook_input()
     try:
         crew.clear_asks(facts) if options.pending else crew.note_reply(facts)
-    except Exception:  # noqa: BLE001 - the crew's record is a convenience; the reminders go on without it
-        pass
+    except (Exception, SystemExit):  # noqa: BLE001 - the crew's record is a convenience; the reminders go on without it,
+        pass                         # and a lock another session holds (SystemExit) must not cost them either
     start = facts.get("cwd") or options.repo or os.getcwd()
     workspace, roots = common.roots_for(start)
     if not roots:
@@ -610,7 +621,7 @@ def do_watch(options):
                 print(f"- {line}")
             watch["pending"] = []
             save_watch(path, watch)
-        if watch is not None and not workspace:
+        if watch is not None and not workspace and time.monotonic() - STARTED < PROMPT_BUDGET_SECONDS:
             line, changed = arrived_line(roots[0], watch, facts.get("transcript_path"))
             if line:
                 print(line)

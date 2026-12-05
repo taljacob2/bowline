@@ -1879,3 +1879,67 @@ minutes. With this round's plugin loaded by `--plugin-dir` in one live process, 
 status, cleared, and was then told the file "was already this session's", saw its status as its own, and gave the
 claim back with `release --all`. Not tried: Claude Desktop's own clear, which no record of the app's sessions on the
 first user's machine shows having changed an id.
+
+## 2026-12-05: the hook before a prompt fits its ten seconds
+
+**The question.** Claude Code gives the hook before a prompt (`doctor --pending`) ten seconds, and drops everything a
+hook printed when it runs past its limit. The limit was set when the hook was added on 2026-11-14, when it read one
+file (its commit, `e801609`: "10 seconds; it reads one file"); since then it has come to start git, look into every
+worktree and take the crew's lock. The first reminder about decisions rides on this hook, and on 2026-11-30 and
+2026-12-01 it was lost at the person's answer, the moment it exists for: once at "Yes, build it" and once at "Yes,
+release 0.21.0", where it came at the next prompt, a background task's notice, seven minutes later. The person, asked
+whether to find out why, answered "do it too" (2026-12-05, relayed by the session in `crew-per-session`).
+
+**What was measured.** The transcripts of the bowline repository's sessions hold 110 runs of this hook with their
+time: a median of 0.7 seconds, seven runs of 5 to 9 seconds, and five cancelled at the limit. The slow runs come in a
+few stretches of minutes, on 2026-11-21 and 2026-12-01, across several sessions at once, and one more came on
+2026-11-30. Other hooks ran past their own limits on the same days, nine times: the doctor's at a session's start
+twice, the check before an edit four times, and two hooks after a reply with a 20-second limit three times, at 08:30
+and 08:31 on 2026-12-01, the minutes of the last cancelled prompt (bowline has two such hooks, the doctor's and
+autosplit's; Claude Code's record names them only by number). So the machine was busy. What made it busy was not
+found. The test suite alone was not it: run through the turn on 2026-12-05 with a probe measuring the hook every ten
+seconds, the hook never took more than 0.21 seconds. Two of the five cancelled runs came at an answer to a question,
+the one moment the hook takes the crew's lock, to take the session's question off the crew's list; a command waits
+ten seconds for that lock, the hook's whole limit. On 0.22.0's code, a test that holds the lock makes the hook run
+10.1 seconds. From a worktree, the hook also started git seven times on every prompt, five of them to ask where the
+shared git folder is: 0.13 seconds on a quiet machine, and each start of a program costs more on a busy one (how
+much more was not measured).
+
+**The decision.** The ten seconds stay: the hook holds the person's prompt while it runs, and a longer limit would make
+them wait longer on a busy machine, for lines that can wait one prompt. The hook fits inside them instead, three ways.
+Every hook that takes the crew's lock waits two seconds for it (`crew.HOOK_LOCK_SECONDS`): before a prompt, after a
+reply, and at a `/clear` when it takes the old id's question back. When the lock is still held, the hook says its lines
+all the same, and the question stays listed until the next prompt or reply. For that, the hooks before a prompt and
+after a reply read a question's session through the link a `/clear` made, as every other entry has been read since
+0.22.0: a question the clear's hook could not take back goes at the new id's next prompt. On 0.22.0's code it stayed
+in the crew's record and nothing took it back; the look hid it while claude listed the sessions, since the old id is
+no longer listed, and showed it as a question of the worktree with no session named when the list could not be had
+(the session in `crew-per-session` corrected an earlier draft of this sentence). The shared git folder is asked of
+git once per run (`common.git_common_dir`), by the crew and by autosplit alike, so the hook starts git three times.
+And after five seconds of its own (`doctor.PROMPT_BUDGET_SECONDS`), the hook leaves out its slowest part, the line
+that names a session that appeared, which the next prompt says instead because its record is left unchanged. The
+first reminder and the doctor's pending findings come before that point, so the budget never leaves them out.
+
+**Not chosen.** A longer limit, for the reason above. Letting node pass the moment it started, so the budget would count
+node's and Python's own start too: the budget leaves them the other five seconds, and the launcher stays as it is. Two
+seconds for the lock under which a `/clear` writes its link: that lock is in Claude Code's configuration folder and
+nothing else takes it, and a link lost would cost a session what it held.
+
+**Who chose.** The person asked for the cause to be found and fixed. The session that did it chose to keep the ten
+seconds, the two seconds of waiting and the five-second budget; the person has not ruled on them. The session in
+`crew-per-session`, which built the hooks around a `/clear`, proposed the two seconds there.
+
+**What was checked.** Four tests on scratch repositories: a lock held by another session makes the hook end in well
+under ten seconds with the first reminder said, and the next prompt takes the question back once the lock is free; a
+hook already past its budget says nothing, and the next one names the session that appeared, once; the shared git
+folder is asked of git once for three looks by the crew and one by autosplit, and not at all from a main checkout;
+and a question that a `/clear` could not take back, the lock being held, goes at the new id's next prompt. Run on
+0.22.0's scripts, all four fail.
+
+**Left for later**, each a concrete piece of work this round does not hold:
+
+1. The other hooks that ran past their limits on those days: the two after a reply with a 20-second limit (three
+   times), the doctor's at a session's start (20 seconds, twice), and the check before an edit (15 seconds, four
+   times, once recorded at 31.8 seconds). Each needs its own measure of what it does on a busy machine.
+2. What made the machine busy on 2026-11-21 and 2026-12-01. A record kept by the hooks of their own time would show
+   it the next time, where now only Claude Code's record of the slowest runs exists.

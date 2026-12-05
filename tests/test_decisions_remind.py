@@ -16,6 +16,7 @@ import unittest
 from support import SCRIPTS, ScratchRepo, git, read, write
 
 import common
+import crew
 import decisions
 
 PLUGIN = os.path.dirname(SCRIPTS)
@@ -99,6 +100,24 @@ class RemindTests(ScratchRepo):
         self.assertEqual(record["open"], None)
         self.assertEqual(len(record["told"]), 2)
         self.assertNotIn("Export", read(os.path.join(self.asked, "s1.json")))           # a key, not the words
+
+    def test_a_lock_another_session_holds_costs_the_line_nothing(self):
+        # The person's answer also takes the session's question off the crew's list, under the crew's lock. A command
+        # waits ten seconds for that lock, as long as Claude Code gives this whole hook; the hook waits two, and when the
+        # lock is still held it says its line all the same and leaves the question listed until the next prompt.
+        self.replied("s1", ASKS_WITH_A_PICK)
+        asks = os.path.join(self.repo, ".git", "bowline", "crew", "asks.json")
+        self.assertEqual([entry["session"] for entry in json.loads(read(asks))["asks"]], ["s1"])
+        lock = os.path.join(self.repo, ".git", "bowline", "crew", "lock")
+        write(lock, "")                                                                 # another session is writing
+        began = time.monotonic()
+        out = self.prompt("s1")
+        self.assertLess(time.monotonic() - began, crew.LOCK_WAIT_SECONDS)
+        self.assertEqual(out.splitlines()[0], decisions.ANSWER_LINE)
+        self.assertEqual([entry["session"] for entry in json.loads(read(asks))["asks"]], ["s1"])
+        os.remove(lock)
+        self.assertEqual(self.prompt("s1"), "")                                         # the line once
+        self.assertEqual(json.loads(read(asks))["asks"], [])                            # the question taken back
 
     def test_a_question_without_a_recommendation_or_a_pick_without_a_question_is_not_reminded(self):
         self.replied("s1", ASKS_TO_PUSH)

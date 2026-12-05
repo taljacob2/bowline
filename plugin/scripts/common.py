@@ -151,6 +151,26 @@ def repo_root(start=None):
     return _remembered("root", start, compute)
 
 
+def git_common_dir(root):
+    """The git folder that every worktree of a repository shares, or None when git cannot say. A main checkout's .git
+    folder is that folder, found without starting git. A worktree's .git is a file, so git is asked, once per run: the
+    hook before a prompt asked it five times on every prompt, and every program it starts costs more on a busy machine."""
+    dot = os.path.join(root, ".git")
+    if os.path.isdir(dot):
+        return os.path.normpath(dot)
+
+    def compute():
+        try:
+            result = subprocess.run(["git", "-c", "core.quotepath=false", "-C", root, "rev-parse", "--path-format=absolute",
+                                     "--git-common-dir"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                    stdin=subprocess.DEVNULL, timeout=120)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        out = result.stdout.decode("utf-8", "replace").strip() if result.returncode == 0 else ""
+        return os.path.normpath(out) if out else None
+    return _remembered("common", root, compute)
+
+
 def child_repositories(folder):
     """The git repositories directly under a folder: every child that holds a .git entry (a folder, or a worktree's file)."""
     try:
