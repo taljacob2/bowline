@@ -1902,7 +1902,9 @@ transcripts already keep. What was checked: read against the trial session's own
 through the three clears in 5 milliseconds, and the 87 records of the app on that machine gave exactly the three
 earlier ids; three tests play a cleared session that holds a claim, a status, a place in the queue and a question,
 read from its transcript alone; another session that reads only the app's record; a chain of two clears; and records
-that must not link.
+that must not link. Released in 0.22.2, the fix was tried by the person the same day in the same trial session: its
+fourth id was told that the claim its first id took, three clears before, "was already this session's"; after one
+more clear, its fifth id was told the same, and `release --all` gave the claim back.
 
 ## 2026-12-05: the hook before a prompt fits its ten seconds
 
