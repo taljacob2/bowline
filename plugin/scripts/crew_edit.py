@@ -312,7 +312,8 @@ def do_hook():
     path = tool_input.get("file_path") or tool_input.get("notebook_path")
     if not path or not os.path.isabs(str(path)):
         return 0
-    session = str(facts.get("session_id") or "") or crew.this_session()
+    session = (crew.own_session(str(facts.get("session_id") or "") or None, facts.get("transcript_path"))
+               or crew.this_session())
     found = check(str(path), wait=HOOK_WAIT_SECONDS, session=session)
     if not found or already_told(found["root"], session or "", found):
         return 0

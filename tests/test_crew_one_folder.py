@@ -374,5 +374,121 @@ class ClearTests(OneFolderCase):
         self.assertEqual(crew.entry_session({"session": A}), A)
 
 
+E = "eeeeeeee-5555-4555-8555-555555555555"
+
+
+class DesktopClearTests(OneFolderCase):
+    """Claude Desktop clears a session in a new Claude Code process, whose hook at the start is given source "startup",
+    so the hooks around /clear never pair. The app keeps the link itself: the new id's transcript begins with a record
+    naming the id before the clear, "via" "clear", which the session reads of itself; and the app's record of the
+    session lists the earlier ids as priorCliSessionIds, which every look reads. Observed on 2026-12-06."""
+
+    def setUp(self):
+        super().setUp()
+        crew._APP_LINKS.clear()                                 # what this process read of the app, test by test
+        self.addCleanup(crew._APP_LINKS.clear)
+
+    def transcript(self, session, before=None, via="clear"):
+        """A session's transcript in the scratch Claude configuration, beginning as the app begins a cleared one."""
+        lines = ([{"type": "derived-from", "v": 1, "sessionId": session,
+                   "sessions": [{"type": "claude_code_session", "id": before, "via": via}]}] if before else [])
+        lines.append({"type": "queue-operation", "operation": "enqueue", "sessionId": session})
+        path = os.path.join(crew.common.project_folder(self.repo), session + ".jsonl")
+        write(path, "".join(json.dumps(line) + "\n" for line in lines))
+        return path
+
+    def app_record(self, present, prior, title):
+        """The app's record of one of its sessions, where it keeps them on this system; support points it into the
+        test's own folder."""
+        if os.name == "nt":
+            base = os.environ["APPDATA"]
+        elif sys.platform == "darwin":
+            base = os.path.join(self.root, "Library", "Application Support")
+        else:
+            base = os.environ["XDG_CONFIG_HOME"]
+        write(os.path.join(base, "Claude", "claude-code-sessions", "account-1", "organization-1",
+                           "local_99999999-8888-4777-8666-555555555555.json"),
+              json.dumps({"sessionId": "local_99999999-8888-4777-8666-555555555555", "cliSessionId": present,
+                          "lastAssistantCliSessionId": present, "priorCliSessionIds": prior, "cwd": self.repo,
+                          "worktreePath": None, "title": title, "isArchived": False, "lastActivityAt": 1796526707581})
+              + "\n")
+
+    def prompt(self, session, transcript):
+        facts = {"hook_event_name": "UserPromptSubmit", "session_id": session, "transcript_path": transcript,
+                 "cwd": self.repo, "prompt": "go on"}
+        result = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, "doctor.py"), "--pending", "--no-memory"],
+                                input=json.dumps(facts), cwd=self.root, capture_output=True, text=True,
+                                encoding="utf-8", env=dict(os.environ))
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+
+    def before_edit(self, session, transcript):
+        payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Edit", "session_id": session,
+                              "transcript_path": transcript, "cwd": self.repo,
+                              "tool_input": {"file_path": os.path.join(self.repo, "src", "parser.py")}})
+        return self.hook("before-edit", None, session, stdin=payload)
+
+    def test_a_session_the_app_cleared_reads_its_earlier_id_from_its_transcript(self):
+        self.assertEqual(self.crew("claim", "file:src/parser.py", "--why", "the parser", session=A)[0], 0)
+        self.crew("say", "A: the parser.", session=A)
+        self.assertEqual(self.crew("queue", "join", "--why", "the parser", session=A)[0], 0)
+        crew.write_json(os.path.join(self.repo, ".git", "bowline", "crew", "asks.json"),
+                        {"asks": [{"worktree": self.repo, "session": A, "words": "Shall I push?", "seconds": 1.0e10,
+                                   "by": "reply"}]})
+        self.transcript(A)
+        cleared = self.transcript(C, before=A)                                       # the app's clear: no hook pairs
+        self.listed(C, B)
+        self.model()                                    # a look keeps the list of sessions the hooks read
+        self.prompt(C, cleared)                                                      # the first prompt after the clear
+        self.assertEqual(crew.load_asks(self.repo), [])                              # takes the old id's question back
+        self.assertEqual(self.before_edit(C, cleared), (0, ""))                      # never warned of its own claim
+        code, out, _ = self.crew("claim", "file:src/parser.py", "--why", "the parser, again", session=C)
+        self.assertEqual(code, 0, out)
+        self.assertIn("was already this session's", out)
+        self.assertEqual([c["session"] for c in self.state("claims.json")["claims"]], [C])
+        code, out, _ = self.crew("claim", "file:src/parser.py", session=B)            # the other session is still refused
+        self.assertEqual(code, 1, out)
+        self.assertIn("session cccccccc", out)
+        self.assertIn("A: the parser.", self.crew("say", session=C)[1])
+        self.assertIn("1. the main checkout (this one)", self.crew("queue", session=C)[1])
+        code, out, _ = self.crew("release", "--all", session=C)
+        self.assertIn("given back: file:src/parser.py.", out)
+        self.assertNotIn("left the claims", out)
+
+    def test_the_apps_record_links_the_earlier_ids_for_every_look(self):
+        self.crew("claim", "note:17", "--why", "the trial", session=A)
+        self.app_record(C, [A], "The trial session")                                 # C has no transcript here
+        self.listed(C, B)
+        code, out, _ = self.crew("claim", "note:17", session=B)                      # A is not an ended session to B
+        self.assertEqual(code, 1, out)
+        self.assertIn('is taken by another session in this worktree, "The trial session" (session cccccccc)', flat(out))
+        code, out, _ = self.crew("claim", "note:17", "--why", "the trial, again", session=C)
+        self.assertEqual(code, 0, out)
+        self.assertIn("was already this session's", out)
+        self.assertEqual(crew.entry_session({"session": A}), A)                      # nothing read of the app yet here
+        crew.desktop_sessions({})
+        self.assertEqual(crew.entry_session({"session": A}), C)                      # read in this process
+
+    def test_clears_chain_and_only_a_clear_links(self):
+        self.crew("claim", "note:17", session=A)
+        self.transcript(A)
+        self.transcript(C, before=A)
+        latest = self.transcript(D, before=C)
+        self.listed(D, B)
+        code, out, _ = self.crew("claim", "note:17", session=D)
+        self.assertEqual(code, 0, out)
+        self.assertIn("was already this session's", out)
+        self.assertEqual(crew.own_session(D, latest), D)
+        self.assertEqual((crew.entry_session({"session": A}), crew.entry_session({"session": C})), (D, D))
+        # A record "via" anything but "clear", such as the "launch" found in other transcripts, links nothing.
+        crew._APP_LINKS.clear()
+        self.transcript(E, before=B, via="launch")
+        self.assertEqual(crew.own_session(E), E)
+        self.assertEqual(crew.entry_session({"session": B}), B)
+        # A transcript that does not begin as the app begins a cleared one, or that is missing, links nothing.
+        write(os.path.join(crew.common.project_folder(self.repo), E + ".jsonl"), "not a record\n")
+        self.assertEqual((crew.own_session(E), crew.cleared_from(os.path.join(self.root, "missing.jsonl"))), (E, None))
+        self.assertEqual(crew._APP_LINKS, {})
+
+
 if __name__ == "__main__":
     unittest.main()

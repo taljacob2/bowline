@@ -1810,7 +1810,7 @@ no session, so a person's status never takes a session's away.
 Claude Desktop's sidebar and not archived, or while its transcript was written within `crew.activeMinutes`, which
 covers a session the list leaves out, such as one started from a terminal run as administrator. An entry written
 after the list was made is never taken for an ended session's. A session whose id a `/clear` changed has not ended:
-its old id is read as its new one (see "A clear", below). The words and the queue place of an ended
+its old id is read as its new one (see "A clear" and "The desktop app's clear", below). The words and the queue place of an ended
 session are dropped, as those of a removed worktree are. A claim is not: a claimed number must stay taken until it
 reaches the pushed branch, whatever became of the session that took it. It falls to its folder instead, and another
 session there may take it over, which says whose it was, or give it back by name; `release --all` gives back the
@@ -1879,6 +1879,30 @@ minutes. With this round's plugin loaded by `--plugin-dir` in one live process, 
 status, cleared, and was then told the file "was already this session's", saw its status as its own, and gave the
 claim back with `release --all`. Not tried: Claude Desktop's own clear, which no record of the app's sessions on the
 first user's machine shows having changed an id.
+
+**The desktop app's clear, 2026-12-06.** The person ran the trial the paragraph above left untried, in a new session
+of the desktop app with 0.22.1 installed: a claim, a clear, and the same claim again. It failed. The session cleared
+three times and had four ids; each new id was refused the claim the first had taken, as "another session in this
+worktree", `release --all` left it, and `cleared.json` was not written. The app's clear is its own and never reaches
+Claude Code as `/clear`: it ends the session's Claude Code process, and the next message starts a new one under a new
+id, whose SessionStart hook gets source `startup`, so the hooks above never run. Until the old id's transcript had been
+quiet for `crew.activeMinutes`, the old id counted as another open session; after that, its claims would have fallen
+to the folder, for any session there to take. The app keeps the link itself, in two places: the new transcript
+begins with a record `{"type": "derived-from", "sessions": [{"id": <the id before>, "via": "clear"}]}`, and the app's
+record of the session lists every earlier id as `priorCliSessionIds`. Neither is documented, and the headless
+`/clear` of the day before wrote no such record. Both are now read, and neither is written anywhere: a crew command or
+hook reads its own session's transcript back through the clears (the first eight records of each), so the session
+holds what its earlier ids held from its first prompt on, its question included; and every look, which reads the
+app's records already, reads each earlier id as the session's present one, so another session sees the claim as the
+cleared session's, named by its title. A record "via" anything else, such as the "launch" found in other transcripts
+on that machine, links nothing. The person answered "yes" to building this fix. Not chosen: reading the link in a
+hook at every start, which may run before the transcript has its first record, since the new process starts with the
+message that follows the clear; and writing these links to `cleared.json`, which would copy what the app and the
+transcripts already keep. What was checked: read against the trial session's own files, the current id traced back
+through the three clears in 5 milliseconds, and the 87 records of the app on that machine gave exactly the three
+earlier ids; three tests play a cleared session that holds a claim, a status, a place in the queue and a question,
+read from its transcript alone; another session that reads only the app's record; a chain of two clears; and records
+that must not link.
 
 ## 2026-12-05: the hook before a prompt fits its ten seconds
 

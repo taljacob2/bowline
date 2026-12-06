@@ -4,6 +4,18 @@ Every version names the date its facts were last checked against the Claude Code
 bowline measures against are Claude Code's, not bowline's. When a limit moves, `plugin/defaults.json` and
 `plugin/docs/facts.md` change together and the entry here says which.
 
+## Unreleased
+
+- **A session that Claude Desktop clears keeps what it held.** 0.22.0 kept a session's claims, status, place in the
+  push queue and question across a `/clear`, linking its old id to its new one by the hooks around the clear. The
+  desktop app's clear never reaches those hooks: the app ends the session's Claude Code process and starts a new one
+  under a new id, whose hook at the start is told it is a startup. Tried in the app on 2026-12-06, a session that
+  cleared three times was refused its own claim by each new id, as another session's. The app keeps the link itself,
+  and both of its records are now read: the first records of the new id's transcript, which name the id before the
+  clear and which a session reads of itself in every crew command and hook, and the earlier ids in the app's record
+  of the session, which every look reads. Neither is written anywhere. No setting or command is new; `docs/facts.md`
+  adds what the app's clear does to its row on when a session's id changes, observed.
+
 ## 0.22.1 (2026-12-05)
 
 A fix to the hook before a prompt, which Claude Code cancelled five times past its ten seconds. No Claude Code

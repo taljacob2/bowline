@@ -23,7 +23,9 @@ push queue and what a session says of itself are its own, and each word below ab
 session in it. An entry that names no session, kept by an older bowline or written outside a session, belongs to its
 whole folder, as every entry did before, and so does everything to a command run outside a session, such as the
 person's own terminal. A /clear gives a conversation a new id in the same Claude Code process; the hooks around it
-(after-clear) link the old id to the new one, so what the session held before the clear stays its own.
+(after-clear) link the old id to the new one, so what the session held before the clear stays its own. Claude
+Desktop clears a session in a new process, which those hooks never see; the app's own links are read instead: the
+first records of the new id's transcript, and the earlier ids in the app's record of the session.
 
 Several sessions in one repository share more than they see: one machine's processor, one memory folder, one roadmap
 whose numbers each of them extends, and the ports a person's own servers listen on. This command gives each session
@@ -505,8 +507,9 @@ def desktop_sessions(config):
     session's id in the app, which a reply in the app links as [its title](#<id>), "cli": the ids Claude Code gave
     it, "title", "archived", "cwd", "worktree": the worktree the app made for it, "at": its last activity}]. The app
     writes one file per session, `<account>/<organization>/local_<id>.json` in desktop_folder; of each, only these
-    fields are read, and the rest (its settings, its tools) never. An empty list when the app is not installed, the
-    setting turns it off, or the files are not what this reads."""
+    fields are read, and the ids the session had before the app cleared it (priorCliSessionIds), which are noted as
+    going on under its present id (see "A clear in Claude Desktop"); the rest (its settings, its tools) never. An
+    empty list when the app is not installed, the setting turns it off, or the files are not what this reads."""
     folder = desktop_folder(config)
     found = []
     if not folder or not os.path.isdir(folder):
@@ -528,6 +531,11 @@ def desktop_sessions(config):
             if not isinstance(record, dict) or not str(record.get("sessionId") or "").startswith("local_"):
                 continue
             cli = [str(record[key]) for key in ("cliSessionId", "lastAssistantCliSessionId") if record.get(key)]
+            present = str(record.get("cliSessionId") or "")
+            prior = record.get("priorCliSessionIds")
+            for old in prior if present and isinstance(prior, list) else []:
+                if old and str(old) != present:
+                    _APP_LINKS[str(old)] = present
             at = record.get("lastActivityAt")
             found.append({"desktop": record["sessionId"], "cli": sorted(set(cli)),
                           "title": " ".join(str(record.get("title") or "").split()) or None,
@@ -1454,8 +1462,9 @@ def now_stamp():
 
 def this_session():
     """The id of the Claude Code session this command runs in, or None outside one, as in a person's own terminal. A
-    conversation that was cleared and then resumed under its old id acts as the session the clear made of it."""
-    return current_session(os.environ.get("CLAUDE_CODE_SESSION_ID") or None)
+    conversation that was cleared and then resumed under its old id acts as the session the clear made of it, and a
+    session the desktop app cleared holds what its earlier ids held (own_session)."""
+    return own_session(os.environ.get("CLAUDE_CODE_SESSION_ID") or None)
 
 
 def entry_session(entry):
@@ -1506,12 +1515,13 @@ def session_links():
 
 
 def current_session(session):
-    """The id a session goes on under now: its own, or the one a clear gave it, through as many clears as it had."""
+    """The id a session goes on under now: its own, or the one a clear gave it, through as many clears as it had. The
+    links the hooks around /clear wrote come first, then the ones this process read of Claude Desktop (_APP_LINKS)."""
     links = session_links() if session else {}
     seen = set()
-    while session in links and session not in seen:
+    while session and session not in seen and (session in links or session in _APP_LINKS):
         seen.add(session)
-        session = links[session]
+        session = links.get(session) or _APP_LINKS[session]
     return session
 
 
@@ -1553,6 +1563,90 @@ def note_clear(facts):
     if root and any(str(a.get("session") or "") == old for a in load_asks(root)):
         change_asks(root, lambda asks: [a for a in asks if str(a.get("session") or "") != old], HOOK_LOCK_SECONDS)
     return old
+
+
+# A clear in Claude Desktop.
+#
+# The desktop app clears a session its own way: it ends the session's Claude Code process and starts a new one under a
+# new id, whose hook at the start is given source "startup", not "clear", so the hooks above never pair. Observed with
+# Claude Desktop and Claude Code 2.1.335 on 2026-12-06, in three clears of one session: each new id was refused the
+# claim the first id had taken, as another session's, and cleared.json was not written. The app keeps the link itself,
+# in two places, neither documented, and both are read. The new id's transcript begins with a record
+# {"type": "derived-from", "sessions": [{"id": <the id before the clear>, "via": "clear"}]}, which the session reads of
+# itself through own_session, whatever it runs. The app's record of the session lists every earlier id as
+# priorCliSessionIds, which desktop_sessions reads of every session, as a look does. A "via" other than "clear", such
+# as the "launch" found in other transcripts, is not taken for a clear and links nothing. These links are kept in the
+# process that read them and are never written: the app's record and the transcripts already keep them.
+
+_APP_LINKS = {}
+DERIVED_LINES = 8
+DERIVED_LINE_BYTES = 64 * 1024
+CLEARS_TRACED = 64
+
+
+def transcript_of(session, near=None):
+    """The transcript of a session on this machine, or None: <Claude config>/projects/<a project's folder>/<id>.jsonl,
+    looked for first in the folder of the transcript `near`, since a clear keeps the conversation's folder."""
+    if not session or not re.fullmatch(r"[A-Za-z0-9_-]+", session):
+        return None
+    name = session + ".jsonl"
+    if near and os.path.isfile(os.path.join(os.path.dirname(near), name)):
+        return os.path.join(os.path.dirname(near), name)
+    projects = os.path.join(common.config_dir(), "projects")
+    try:
+        folders = os.listdir(projects)
+    except OSError:
+        return None
+    for folder in folders:
+        path = os.path.join(projects, folder, name)
+        if os.path.isfile(path):
+            return path
+    return None
+
+
+def cleared_from(transcript):
+    """The id a conversation had before Claude Desktop cleared it, read from the first records of its transcript, or
+    None for one that no clear started."""
+    try:
+        with open(transcript, encoding="utf-8", errors="replace") as handle:
+            for _ in range(DERIVED_LINES):
+                line = handle.readline(DERIVED_LINE_BYTES)
+                if not line:
+                    return None
+                if '"derived-from"' not in line:
+                    continue
+                try:
+                    record = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(record, dict) or record.get("type") != "derived-from":
+                    continue
+                for source in record.get("sessions") or []:
+                    if isinstance(source, dict) and source.get("via") == "clear" and source.get("id"):
+                        return str(source["id"])
+                return None
+    except (OSError, TypeError, ValueError):
+        return None
+    return None
+
+
+def own_session(session, transcript=None):
+    """The id a command or a hook's session goes on under (current_session), after reading back through its
+    transcript, and the transcripts before it, the ids it had before Claude Desktop cleared it: what those ids held is
+    this session's, in this process. transcript is the hook's transcript_path; a command looks the session's up."""
+    if not session:
+        return session
+    path = transcript if isinstance(transcript, str) and transcript else transcript_of(session)
+    seen = {session}
+    newer = session
+    for _ in range(CLEARS_TRACED):
+        older = cleared_from(path) if path else None
+        if not older or older in seen:
+            break
+        _APP_LINKS[older] = newer
+        seen.add(older)
+        path, newer = transcript_of(older, near=path), older
+    return current_session(session)
 
 
 def entry_seconds(entry):
@@ -1938,7 +2032,7 @@ def note_reply(facts):
     if not settings(common.load_config(root)).get("asksFromReply", True):
         return
     words = question_in(message)
-    current = current_session(session)
+    current = own_session(session, facts.get("transcript_path"))
     earlier = any(entry_session(a) == current and a.get("by") == "reply" for a in load_asks(root))
     if not words and not earlier:
         return
@@ -1955,9 +2049,10 @@ def clear_asks(facts):
     """For the hook before a prompt: the person has answered, so this session's questions are taken back, and any in
     its worktree that name no session. The lock is waited for only HOOK_LOCK_SECONDS; past that, SystemExit, and the
     question stays listed until the session's next reply, which records anew whether it asks one. An entry's session is
-    read through the link a /clear made, so a question the clear's hook could not take back goes at the next prompt."""
+    read through the link a /clear made, so a question the clear's hook could not take back goes at the next prompt;
+    so does the question of an id Claude Desktop's clear left behind, which no hook sees, at the first prompt after it."""
     root = common.repo_root(facts.get("cwd") or os.getcwd())
-    session = current_session(str(facts.get("session_id") or "") or None)
+    session = own_session(str(facts.get("session_id") or "") or None, facts.get("transcript_path"))
     if not root:
         return
 
@@ -2068,7 +2163,8 @@ def hook_place(words):
             if not common.repo_root(start):
                 return None
             place = Place(start)
-            place.session = current_session(str(facts.get("session_id") or "") or None) or place.session
+            place.session = own_session(str(facts.get("session_id") or "") or None,
+                                        facts.get("transcript_path")) or place.session
             return place
     return None
 

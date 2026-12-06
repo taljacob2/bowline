@@ -41,9 +41,13 @@ Nothing else bowline does reaches the network.
   conversation. It keeps the names of the worktrees it has named to a session, in the repository's git folder, so
   that it names each one once; nothing of this is sent.
 - From 0.16.0, when you or Claude run `bowline crew`, Claude Desktop's record of each of its Code sessions on your
-  machine, every account's. Of each record bowline reads only the session's id in the app and in Claude Code, its
-  title, whether it is archived, its folder, its worktree and when it was last active; never its settings, its
-  tools or its conversation. It keeps none of it, and `crew.desktop: false` turns this off.
+  machine, every account's. Of each record bowline reads only the session's id in the app and in Claude Code, the
+  Claude Code ids it had before the app cleared it, its title, whether it is archived, its folder, its worktree and
+  when it was last active; never its settings, its tools or its conversation. It keeps none of it, and
+  `crew.desktop: false` turns this off.
+- When a crew command or hook runs in a session: the first eight records of that session's transcript,
+  for the one that names the id the session had before Claude Desktop cleared it, and the same of the transcripts
+  before it. Only that id is used, and it is kept nowhere; never the conversation.
 - From 0.16.0, when you or Claude run `bowline crew`, Claude Code's own record of each process it runs, the files
   `sessions/<process id>.json` in Claude Code's configuration folder, of which bowline reads only the session's id,
   title, folder, kind, state and start; the files beside them whose names end in `.key` are never opened. For a
