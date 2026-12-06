@@ -4,7 +4,11 @@ Every version names the date its facts were last checked against the Claude Code
 bowline measures against are Claude Code's, not bowline's. When a limit moves, `plugin/defaults.json` and
 `plugin/docs/facts.md` change together and the entry here says which.
 
-## Unreleased
+## 0.22.2 (2026-12-06)
+
+A fix for a session that Claude Desktop clears, which 0.22.0 meant to keep whole and did not. No Claude Code limit
+moved, and no command, hook or setting is new; the row of `docs/facts.md` on when a session's id changes adds what
+the desktop app's clear does, observed.
 
 - **A session that Claude Desktop clears keeps what it held.** 0.22.0 kept a session's claims, status, place in the
   push queue and question across a `/clear`, linking its old id to its new one by the hooks around the clear. The
