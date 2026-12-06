@@ -56,7 +56,7 @@ The printout puts what matters first, each worktree once: WAITS FOR YOU (a sessi
 in its own window for an answer or a permission, as Claude Code lists it, or is blocked, or Claude Code gives it a
 state the look does not know, or its sessions are idle and it holds files not committed or commits not on the pushed
 branch, untracked files that nobody has written for crew.oldUntrackedHours left out and shown with their age
-instead), AT WORK (a
+instead, or git gave no answer about what it holds), AT WORK (a
 session is busy, a heavy check runs, or a command a session started still runs after its turn ended, each such command
 named under its session), IDLE (sessions idle, nothing held) a line each, and QUIET (no session, no sign
 of work) folded into one line that says whether any of them holds work; a commit counts as held only when its change
@@ -2546,26 +2546,38 @@ def survey_tree(tree, base):
         # git asked there would answer for the main checkout; nothing it said would be this worktree's.
         return {"path": path, "name": tree["name"], "branch": tree["branch"], "main": False, "head": tree.get("head"),
                 "ahead": None, "behind": None, "notOnBase": None, "uncommitted": 0, "untracked": 0, "untrackedAt": None,
-                "files": [], "blobs": {}, "dirty": [], "broken": True}
+                "files": [], "blobs": {}, "dirty": [], "broken": True, "unanswered": []}
+    # The git commands that gave no answer: a failure, or one crew.git stopped at its two minutes, which returns the
+    # same. Their silence is never read as "nothing": a `git status` stopped that way once made a worktree that held
+    # files not committed look as if it held none.
+    unanswered = []
     if base:
         code, out = git(path, "rev-list", "--left-right", "--count", f"{base}...HEAD")
         if code == 0 and len(out.split()) == 2:
             behind, ahead = (int(n) for n in out.split())
             not_on_base = ahead
+        else:
+            unanswered.append("rev-list")
         if ahead:
             # A rebased commit reaches the pushed branch under another hash. git cherry compares the changes
             # themselves, and marks with + each commit whose change the pushed branch does not hold.
             code, out = git(path, "cherry", base, "HEAD")
             if code == 0:
                 not_on_base = sum(1 for line in out.splitlines() if line.startswith("+"))
+            else:
+                unanswered.append("cherry")
         # Each committed change with the id of the content it ends in, so that two worktrees whose branches hold the
         # same commit are seen to hold the same file, not two changes of it.
         code, out = git(path, "diff", "--raw", "--no-abbrev", "--no-renames", f"{base}...HEAD")
+        if code != 0:
+            unanswered.append("diff")
         for line in out.splitlines() if code == 0 else []:
             facts, _, name = line.partition("\t")
             if line.startswith(":") and name and len(facts.split()) >= 4:
                 blobs[name.strip('"')] = facts.split()[3]
     code, out = git(path, "status", "--porcelain", "--untracked-files=all")
+    if code != 0:
+        unanswered.append("status")
     dirty, untracked = [], []
     for line in out.splitlines() if code == 0 else []:
         if len(line) > 3:
@@ -2576,7 +2588,7 @@ def survey_tree(tree, base):
     return {"path": path, "name": tree["name"], "branch": tree["branch"], "main": tree["main"],
             "head": tree.get("head"), "ahead": ahead, "behind": behind, "notOnBase": not_on_base,
             "uncommitted": len(dirty), "untracked": len(untracked), "untrackedAt": newest_written(path, untracked),
-            "files": sorted(blobs), "blobs": blobs, "dirty": sorted(dirty), "broken": False}
+            "files": sorted(blobs), "blobs": blobs, "dirty": sorted(dirty), "broken": False, "unanswered": unanswered}
 
 
 UNTRACKED_STATS = 2000
@@ -2616,12 +2628,25 @@ def survey_path(root):
     return os.path.join(state_dir(root), "changed.json")
 
 
+# How many worktrees are measured at a time. Measured cold on a USB hard disk, 28 worktrees of 4,039 files each
+# (plugin/docs/decisions.md, 2026-12-06): eight at a time took 228 seconds, kept 27 reads waiting at the disk on
+# average, made a `git log -1` in another repository wait up to 18 seconds, and ran two git commands past their two
+# minutes; two at a time took 182 seconds, 12 reads waiting, 3.3 seconds at most, none past; one at a time took 312,
+# since one `git status` alone keeps about seven reads waiting.
+# Warm, as on a solid-state disk, eight took 0.6 seconds and two 1.4.
+SURVEY_AT_ONCE = 2
+
+
 def survey(place):
-    """Measures every worktree, eight at a time, and keeps the result in the repository's git folder for whoever must
-    answer at once. The record is what cached_survey returns."""
+    """Measures every worktree, SURVEY_AT_ONCE at a time, and keeps the result in the repository's git folder for
+    whoever must answer at once. A worktree that a git command gave no answer about is measured once more when the
+    others are done, alone, since what most often keeps git from answering in time is a disk busy with the rest; what
+    still gets no answer is named in the worktree's "unanswered". The record is what cached_survey returns."""
     began = time.monotonic()
-    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=SURVEY_AT_ONCE) as pool:
         trees = list(pool.map(lambda tree: survey_tree(tree, place.base), place.trees))
+    trees = [survey_tree(tree, place.base) if measured.get("unanswered") else measured
+             for tree, measured in zip(place.trees, trees)]
     # "took" is how long the measuring took, which tells the check before an edit whether waiting for the next one is
     # worth it, and how long to leave the disk alone before it starts another (crew_edit.measured).
     record = {"at": time.time(), "took": round(time.monotonic() - began, 1), "base": place.base, "trees": trees}
@@ -2640,7 +2665,9 @@ def cached_survey(root):
     how many files hold a change not committed, "untracked": how many of those git does not track yet, "untrackedAt":
     when the newest of those was last written, "files": every file the worktree changed, committed or not, by its path from the
     repository's top, "blobs": {each of those files: the id of the content its commits end in, or None when no commit
-    of the worktree changed it}, "dirty": the files with a change that is not committed}]}. collisions(record["trees"]) gives the files two worktrees changed differently. Measuring a large repository's worktrees cold took over two minutes on the first one that
+    of the worktree changed it}, "dirty": the files with a change that is not committed, "unanswered": the git commands
+    ("rev-list", "cherry", "diff", "status") that gave no answer, twice, so that what they would have said is not
+    known; empty when every one answered}]}. collisions(record["trees"]) gives the files two worktrees changed differently. Measuring a large repository's worktrees cold took over two minutes on the first one that
     was tried, so a hook that runs before every edit reads this and lets `crew refresh` measure in the background."""
     record = read_json(survey_path(root), None)
     return record if isinstance(record, dict) and isinstance(record.get("trees"), list) else None
@@ -2941,6 +2968,8 @@ def prune_reasons(item, model, hours, queued):
                        + ", ".join(claim["key"] for claim in item["claims"]))
     if same(item["path"]) in queued:
         reasons.append("it has a place in the push queue")
+    if item.get("unanswered"):
+        reasons.append(unanswered_words(item))
     if item["uncommitted"]:
         words = changed_words(item, now)
         if item.get("untracked"):
@@ -3374,7 +3403,8 @@ def standing(item, minutes, now):
     (waits); a session is busy, or a heavy check runs (work); a session's state is not known
     but its transcript was written lately (work); a session's own command runs, though Claude Code calls the session
     idle because its turn has ended (work); its sessions are idle and it holds files not committed or commits not on
-    the pushed branch (waits); its sessions are idle and it holds nothing (idle); no session, but a sign of work
+    the pushed branch, or git gave no answer about what it holds (waits); its sessions are idle and it holds nothing
+    (idle); no session, but a sign of work
     lately, as from a session that works here by path (work); nothing (quiet). An offline session neither asks, works
     nor waits: no process of it runs, so it counts only as a session that is not at work. Untracked files that none of
     has been written for crew.oldUntrackedHours, such as a tool's old cache, are not work that waits for the person:
@@ -3402,6 +3432,8 @@ def standing(item, minutes, now):
     fresh = item["uncommitted"] - (item.get("untracked") or 0) or (item.get("untracked") and not item.get("untrackedOld"))
     if sessions and (fresh or item["notOnBase"]):
         return "waits", "idle-uncommitted" if fresh else "idle-unpushed"
+    if sessions and item.get("unanswered"):
+        return "waits", "idle-unknown"             # it may hold work: never among the worktrees that hold nothing
     if sessions:
         return "idle", "idle"
     if item["lastSign"] and now - item["lastSign"]["at"] <= minutes * 60:
@@ -3513,6 +3545,7 @@ def gather(place, record, rows, snapshot, ports, claims, dropped, spoken, asks, 
                 "uncommitted": m.get("uncommitted") or 0, "untracked": untracked, "untrackedAt": untracked_at,
                 # Untracked files that nobody has written for a while, such as a tool's cache, are not work in hand.
                 "untrackedOld": bool(untracked and untracked_at and now - untracked_at > old_hours * 3600),
+                "unanswered": m.get("unanswered") or [],
                 "lastSign": {"at": stamp, "what": what} if stamp else None,
                 "sessions": sessions, "asks": loose, "processes": named, "otherProcesses": len(own) - len(named),
                 "claims": [{"key": c["key"], "since": c.get("since"), "why": c.get("why") or "",
@@ -3648,9 +3681,19 @@ def changed_words(item, now):
     return ", ".join(parts)
 
 
+def unanswered_words(item):
+    """The git commands that gave no answer about a worktree, in words, or empty: "git status gave no answer, so what
+    it holds is not known"."""
+    names = ["git " + command for command in item.get("unanswered") or []]
+    if not names:
+        return ""
+    listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    return f"{listed} gave no answer, so what it holds is not known"
+
+
 def holds(item, base, short=False, now=None):
     """What a worktree holds that is not on the pushed branch, in words; short leaves out how far behind it is."""
-    parts = []
+    parts = [unanswered_words(item)] if item.get("unanswered") else []
     if item["uncommitted"]:
         parts.append(changed_words(item, time.time() if now is None else now))
     if item["notOnBase"]:
@@ -3684,6 +3727,8 @@ def reason_words(item, model):
         return f"{idle}, with work not committed"
     if reason == "idle-unpushed":
         return f"{idle}, with work not on {model['base']}"
+    if reason == "idle-unknown":
+        return f"{idle}, and {unanswered_words(item)}"
     if reason == "busy":
         return common.count(sum(1 for session in sessions if session["status"] == "busy"), "session", "sessions") + " busy"
     if reason == "heavy":
@@ -3791,12 +3836,17 @@ def quiet_line(quiet, model):
     base, n = model["base"], len(quiet)
     words = (f"QUIET: {common.count(n, 'worktree', 'worktrees')} with no session and no sign of work in "
              f"{model['activeMinutes']} minutes. ")
-    held = [item for item in quiet if item["uncommitted"] or item["notOnBase"]]
+    unknown = [item for item in quiet if item.get("unanswered")]
+    for item in unknown:
+        words += f"{item['display']}: {unanswered_words(item)}. "
+    held = [item for item in quiet if (item["uncommitted"] or item["notOnBase"]) and not item.get("unanswered")]
+    others = " of the others" if unknown else ""
     if held:
-        words += (f"{len(held)} {'holds' if len(held) == 1 else 'hold'} work that is not on {base or 'a pushed branch'}: "
+        words += (f"{len(held)}{others} {'holds' if len(held) == 1 else 'hold'} work that is not on "
+                  f"{base or 'a pushed branch'}: "
                   + ", ".join(f"{item['display']} ({holds(item, base, short=True, now=model['at'])})" for item in held) + ". ")
     else:
-        words += f"None holds work that is not on {base}. " if base else "None holds files not committed. "
+        words += f"None{others} holds work that is not on {base}. " if base else f"None{others} holds files not committed. "
     content = [item for item in quiet if item["ahead"] and not item["notOnBase"]]
     for item in content[:3]:
         words += f"{item['display']}'s {common.count(item['ahead'], 'commit is', 'commits are')} on {base} by content. "

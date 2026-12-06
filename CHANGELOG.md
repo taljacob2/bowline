@@ -32,6 +32,14 @@ bowline measures against are Claude Code's, not bowline's. When a limit moves, `
   kept 14 days. `bowline hooks --days <n>` gives each hook's times and the slow stretches. The launcher passes Python
   when node started it (`BOWLINE_NODE`, `BOWLINE_LAUNCHED`). New setting: `hookTimes.record`, true by default.
   `PRIVACY.md` says what the record keeps.
+- **The crew measures two worktrees at a time, and never reads git's silence as "nothing".** Measured cold on a USB
+  hard disk, 28 worktrees took 228 seconds eight at a time and 182 two at a time; eight at a time kept 27 reads
+  waiting at the disk on average, made a `git log` in another repository wait up to 18 seconds, against 3.3, and ran
+  two git commands past the two minutes each is given. One was a `git status`, and the look and `crew prune` then
+  took its worktree for one that held nothing. A worktree that a git command gives no answer about is now measured
+  again alone once the others are done; if git still gives none, the look says what it holds is not known, puts it
+  under WAITS FOR YOU when a session is idle in it, and prune does not call it safe to remove. Warm, the measuring
+  takes 1.4 seconds instead of 0.6. `git status --untracked-files=all` stays: `normal` took as long, 185 seconds.
 
 ## 0.22.2 (2026-12-06)
 

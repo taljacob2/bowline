@@ -20,7 +20,8 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/run.mjs" crew
 
 It puts what matters first, each worktree once: **WAITS FOR YOU** (a session asks the person a question, waits in
 its own window for an answer or a permission, or is blocked, or Claude Code gives it a state the look does not know,
-or its sessions are idle while it holds files not committed or commits not on the pushed branch; untracked
+or its sessions are idle while it holds files not committed or commits not on the pushed branch, or while git gave
+no answer about what it holds (a slow disk, a damaged index: measured again alone, then said); untracked
 files that nobody has written for a day, such as a tool's old cache, do not count, and are listed under IDLE with
 the date of the newest), **AT
 WORK** (a session is busy, a heavy check runs, or a command a session started still runs after its turn ended),
@@ -293,8 +294,8 @@ work allows it, so that a round stays one subject and ends in one commit.
 node "${CLAUDE_PLUGIN_ROOT}/scripts/run.mjs" crew prune
 ```
 
-It names the worktrees that are safe to remove (every file committed, every commit on the pushed branch by content,
-no session, process, claim, lock or place in the queue, and no sign of work for `crew.pruneHours`) and why each
+It names the worktrees that are safe to remove (git answered about it, every file committed, every commit on the
+pushed branch by content, no session, process, claim, lock or place in the queue, and no sign of work for `crew.pruneHours`) and why each
 other one is not. A session offline in Claude Desktop's sidebar counts as a session until the person archives it,
 because reopened after a removal it would find its folder gone; prune names it and says to archive it first. Show the
 list to the person, with each session it names linked. Only on their yes, run `crew prune --remove <name>...`: each is checked

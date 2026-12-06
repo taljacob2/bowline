@@ -2103,4 +2103,96 @@ record to main, not as a release, the person answered "Yes, push to main (Recomm
 
 1. Reading the record after the next slow stretch, to find what made the machine busy, with the person.
 2. The measuring of the worktrees on a spinning disk: how many at a time, and `--untracked-files=normal`, each
-   measured against a cold run in a large repository before it changes.
+   measured against a cold run in a large repository before it changes. (Taken up in the next entry, 2026-12-06.)
+
+## 2026-12-06: the measuring of the worktrees on a spinning disk
+
+**The question.** Item 2 of the entry above: the crew's measuring of the worktrees (`crew.survey`, which `crew
+refresh`, the look and prune run) asked git about eight worktrees at a time, with `git status
+--untracked-files=all`. On the first user's USB hard disk one such measuring held the disk for 2 minutes 48 seconds.
+Would fewer at a time, or `--untracked-files=normal`, hold it less? `crew_edit.listed()` already reads a `folder/`
+entry, but the look counts untracked files one by one (`untracked`, `untrackedAt`, `newest_written`,
+`UNTRACKED_STATS`), so `normal` would change what the look says.
+
+**How it was measured.** The record of the hooks' own time could not be read first: the installed plugin was 0.22.2,
+which does not write it, so `~/.claude/bowline/hooks.jsonl` did not exist. The safe-simulator repository: 28 worktrees
+on the disk (two more that git lists are not reachable from Windows), 4,039 tracked files each, 4 untracked files in
+all of them. `tests/measure_survey.py` runs the measuring with crew's own functions, changing only how many at a time
+and the untracked mode, and writes nothing into the repository. Each run went through the turn (`crew run`) and
+started cold, after reading 16 GB of a file on another disk: Windows keeps what it reads in the memory that is free,
+about 7 GB there, and gives no way to empty it without administrator rights; a `git status` in another repository
+took 0.015 seconds before that read and 1.14 after it. While each ran, three small git commands in two other
+repositories on the same disk were timed every two seconds (`git log -1` and `git cat-file -p` of a loose object not
+read before, in bowline's main checkout; `git status --porcelain` in another repository), and the disk's queue and the
+time of each read every second. The check before an edit was kept from starting a measuring of its own meanwhile,
+and the crew's record was checked for one that ran beside.
+
+| At a time, untracked mode | Took | Git commands past 2 minutes | Slowest git command | Waiting at the disk, mean and most | One read, mean | Probes over 1 s / over 5 s | Slowest probe |
+|---|---|---|---|---|---|---|---|
+| 8, all (as before) | 228 s | 2 | 124 s | 27, 70 | 374 ms | 68 / 9 of 209 | 18.1 s |
+| 2, all | 182 s | 0 | 32 s | 12, 27 | 188 ms | 9 / 0 of 247 | 3.3 s |
+| 1, all | 312 s | 0 | 20 s | 10, 197 | 208 ms | 13 / 5 of 406 | 13.4 s |
+| 2, normal | 185 s | 0 | 35 s | 13, 36 | 203 ms | 13 / 0 of 246 | 2.7 s |
+| warm: 8, 2, 1 | 0.6, 1.4, 2.5 s | 0 | | | | | |
+
+- **Eight at a time ran two git commands past the two minutes crew.git gives each.** The main checkout's `git
+  rev-list` (124 seconds) and the `git status` of one worktree (122.5), which then held nothing not committed. A
+  stopped git returns what a failed one does, and the record said that worktree held no change: the look would have
+  counted it among those holding nothing, and `crew prune` called such a worktree safe to remove (`git worktree
+  remove` would still have refused one with a change).
+- **Two at a time was the fastest and almost as gentle as one.** One at a time is not gentler than two: a single
+  `git status` of 4,039 files kept about seven reads waiting at the disk by itself (the run's mean of 10 without the
+  burst below), probably git's own threads that read the index (an inference, not measured), so a second worktree
+  mostly fills the time the first spends waiting.
+  The one-at-a-time run's worst probes, 6 to 13 seconds, all fell in 15 seconds when another program put up to 197
+  reads in the disk's queue, not the measuring; outside them its probes were as fast as two at a time's.
+- **`--untracked-files=normal` saved nothing**: 185 seconds against 182, the same probes. git reads every folder that
+  is not ignored in both modes to find what it does not track; `normal` only stops early inside a folder that is
+  wholly untracked, and these worktrees have almost none. What it changes is the answer: the main checkout's `.vite/`
+  and `.vscode/` in place of its three files, aged by the folders' own times.
+- **One sample of each.** The two runs two at a time differ only in the untracked mode, and agree. The first try at
+  one at a time was set aside: a session's own look in the same repository measured all 28 worktrees beside it.
+  Two sessions were at work in the repository throughout, and their other reads of the disk were not controlled.
+
+**The decision.**
+
+- **Two worktrees at a time** (`crew.SURVEY_AT_ONCE`), in the background refresh, the look and prune alike. On the
+  spinning disk it is faster, cold, by 46 seconds, and other sessions' git waited at most 3.3 seconds instead of 18;
+  warm, as on a solid-state disk, it costs 0.8 seconds for 28 worktrees.
+- **git's silence is never read as "nothing".** A worktree that one of the measuring's git commands (`rev-list`,
+  `cherry`, `diff`, `status`) gave no answer about is measured once more when the others are done, alone, since a
+  busy disk is what most often keeps git from answering in time: the `git status` that ran 122.5 seconds beside seven
+  others took 13 alone. What still gets no answer is named in the worktree's record (`unanswered`). The look then says
+  that what it holds is not known, in its own sentence among the quiet worktrees, and under WAITS FOR YOU when a session
+  is idle in it, never among the worktrees that hold nothing; prune gives it as a reason not to remove it.
+- **`--untracked-files=all` stays**, so the look still counts and ages untracked files one by one.
+
+**Not chosen.** One at a time: slower than two by two minutes, and no gentler. Choosing the number by the kind of
+disk: Windows says it only through PowerShell or WMI, each a second or more to start in a hook's process, and two is
+the better number on both kinds within a second. Keeping the last measured files of a worktree git gave no answer
+about: an old answer shown as today's, and none at all the first time.
+
+**Who chose.** The session that started this one gave the task and asked for the measurements first. The session that
+did it chose two at a time, the second try alone, the words for a worktree git gave no answer about, and to run the
+`normal` mode two at a time, so that it differs from the run before it by that mode alone; the person has not ruled on
+them.
+
+**What was checked.** Three tests on scratch repositories, `tests/test_crew_survey.py`: the measuring keeps exactly
+two worktrees going at a time; a worktree whose `git status` gave no answer the first time is measured again after
+every other, alone, and its file not committed is in the record; and a worktree whose `git status` never answers (its
+index damaged on purpose) is marked, is not safe to remove, is said in the look's quiet line, and waits for the person
+with an idle session in it. Run on the scripts before this change, all three fail by what they do: six worktrees at
+a time, the file missing, and prune calling the damaged worktree safe to remove. Not measured: a cold run on a
+solid-state disk, on Linux or on macOS; several samples of each setting.
+
+**Left for later**, each a concrete piece of work this round does not hold:
+
+1. The check before an edit answers from the record, and a worktree whose `git status` gave no answer twice has no
+   files there, so an edit of one of its files is not warned about. It could ask that worktree's git itself, within
+   its budget.
+2. The doctor in a folder of repositories measures eight repositories at a time (`doctor.WORKERS`), and the check of
+   the records of decisions runs `git blame` several at a time (`decisions.BLAMES_AT_ONCE`): neither was measured on
+   a spinning disk.
+3. What one `git status` costs a spinning disk by itself, about seven reads waiting at a time: whether
+   `core.preloadIndex`, git's cache of untracked folders (`core.untrackedCache`) or its watcher of the file system
+   would lower it without writing into another session's worktree.
