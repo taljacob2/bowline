@@ -2053,7 +2053,9 @@ and eight worktrees at a time, which may cost a spinning disk more than they sav
 
 **Who chose.** The session that started this one gave the task and the way to fix it. The session that did it chose
 the four budgets' lengths, the order at a session's start, measuring a folder's hooks by what a session loads, and the
-rest of four times; the person has not ruled on them yet.
+rest of four times; the person has not ruled on them. Asked with the measurements, the tests and the checks
+whether to push the round to main, not as a release, the person answered "Yes, push to main (Recommended)"
+(2026-12-06).
 
 **What was checked.** Eleven tests on scratch repositories: a reply past its budget says nothing and the next says the
 finding; a reply lists the files once; a start past its budget says its own lines and the first reply says the
@@ -2067,20 +2069,21 @@ again on the same places, the doctor's hook after a reply started 12 programs in
 at a start 13 instead of 17, and autosplit read the index. Not measured: a cold run in safe-simulator after the
 change, since the disk's cache cannot be emptied on purpose; the hooks in a live session started with `--plugin-dir`.
 
-**A record of the hooks' own time**, the second piece of work above, is designed and not built: it waits on the
-person. It would be one file per machine, `bowline/hooks.jsonl` in Claude Code's configuration folder, because a slow
-stretch crosses repositories (on 2026-12-05 at 11:55 UTC, hooks ran long in three places on one disk within ten
-seconds).
-Each run of a hook would add one line: when it began, the hook, the repository's folder and the session's id; the
-seconds of its own work, the seconds Python took to start, and its slowest parts; how many git commands it started
-and how long they took; whether its budget ran out; and the work bowline itself had running in that repository at
-that moment, read from bowline's own records (a measuring of the worktrees, an autosplit worker, a check holding the
-turn). Never a prompt, a reply, a file's content or another program's command line. Kept 14 days, trimmed by the hook
-that writes, never sent anywhere, and read by a command that lists the slow stretches with what ran beside them.
+**A record of the hooks' own time**, the second piece of work above, was designed in this round and put to the person
+with three choices: build it as designed, build it and also note the busiest programs on the machine when a run passes
+half its budget, or not build it. The person answered "Build as designed (Recommended)" (2026-12-06), so the busiest
+programs are not noted. It is one file per machine, `bowline/hooks.jsonl` in Claude Code's configuration folder, because
+a slow stretch crosses repositories (on 2026-12-05 at 11:55 UTC, hooks ran long in three places on one disk within ten
+seconds). Each run of a hook adds one line: when it began, the hook, the repository's folder and the session's id; the
+seconds of its own work, the seconds Python took to start, and its slowest parts; how many git commands it started and
+how long they took; whether its budget ran out; and the work bowline itself had running in that repository at that
+moment, read from bowline's own records (a measuring of the worktrees, an autosplit worker, a check holding the turn).
+Never a prompt, a reply, a file's content or another program's command line. Kept 14 days, trimmed by the hook that
+writes, never sent anywhere, and read by a command that lists the slow stretches with what ran beside them.
 
 **Left for later**, each a concrete piece of work this round does not hold:
 
-1. The record of the hooks' own time above, once the person has said whether to build it as designed, and whether a
-   run that ends past half its budget should also note the heaviest programs then running on the machine.
+1. The record of the hooks' own time above, as designed, which the person chose to build; it comes in its own
+   commit after this one.
 2. The measuring of the worktrees on a spinning disk: how many at a time, and `--untracked-files=normal`, each
    measured against a cold run in a large repository before it changes.
