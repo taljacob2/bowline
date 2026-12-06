@@ -58,6 +58,19 @@ means for this repository, in plain words, and name the skill that fixes it:
 Then stop. Do not fix anything from this skill; each fix is its own skill with the person's yes. If the report is clean,
 say so in one line and what the numbers were.
 
+## When bowline's hooks are slow
+
+When the person sees a hook of bowline's take long, or a reminder that never came, read the record of the hooks' own
+time on this machine, which every hook's run adds a line to:
+
+```
+node "${CLAUDE_PLUGIN_ROOT}/scripts/run.mjs" hooks --days 2
+```
+
+It gives each hook's runs, the median and the slowest, how many ran out of their budget, and the slow stretches with
+what bowline itself had running beside them, such as a measuring of the worktrees. Read the stretch with the person;
+when nothing of bowline's ran beside it, the cause was outside bowline, and the record does not say what it was.
+
 ## What the numbers mean
 
 The doctor prints which limits it used and the date they were checked against the Claude Code documentation. The

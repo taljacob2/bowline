@@ -12,6 +12,41 @@ import time
 
 # When this run began, as close to Python's own start as a module can see it; a hook's budget is counted from here.
 STARTED = time.monotonic()
+STARTED_AT = time.time()
+# What a hook's run notes of itself for the record of the hooks' own time (hooktimes.py): the repository it found
+# first, the session and event its input named, the seconds of its slow parts, and whether its budget ran out.
+RUN = {"repo": None, "session": None, "event": None, "parts": {}, "cut": False}
+_RUN_LOCK = threading.Lock()
+
+
+def note_hook(facts):
+    """Notes the session and the event a hook's input names, for the record of the hooks' own time; never more."""
+    if isinstance(facts, dict):
+        RUN["session"] = RUN["session"] or (str(facts.get("session_id")) if facts.get("session_id") else None)
+        RUN["event"] = RUN["event"] or (str(facts.get("hook_event_name")) if facts.get("hook_event_name") else None)
+    return facts
+
+
+def note_repo(folder):
+    """Notes the first repository or folder of repositories a run finds, for the record of the hooks' own time."""
+    if folder and not RUN["repo"]:
+        RUN["repo"] = os.path.normpath(folder)
+
+
+class part:
+    """Adds the seconds of what runs inside the with block to the run's part of that name, for the record."""
+
+    def __init__(self, name):
+        self.name = name
+
+    def __enter__(self):
+        self.began = time.monotonic()
+        return self
+
+    def __exit__(self, *problem):
+        with _RUN_LOCK:
+            RUN["parts"][self.name] = RUN["parts"].get(self.name, 0.0) + time.monotonic() - self.began
+        return False
 PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG_FILE = ".claude/bowline.json"
 # Claude Code reads both of these as the project's instructions, whole, at a session's start (docs/facts.md).
@@ -41,7 +76,11 @@ _DEADLINE = [None]
 
 class OutOfTime(BaseException):
     """The budget of the run is spent. A BaseException, so that the code that catches Exception to go on without one
-    fact does not go on past the budget on an answer it never got."""
+    fact does not go on past the budget on an answer it never got. The record of the hooks' own time notes it."""
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        RUN["cut"] = True
 
 
 class budget:
@@ -217,7 +256,9 @@ def repo_root(start=None):
             raise OutOfTime()               # only a budget gives this call a timeout
         if result.returncode != 0:
             return None
-        return os.path.normpath(result.stdout.decode("utf-8", "replace").strip())
+        root = os.path.normpath(result.stdout.decode("utf-8", "replace").strip())
+        note_repo(root)
+        return root
     return _remembered("root", start, compute)
 
 
@@ -303,6 +344,8 @@ def _roots_for(start):
         return (root, children) if children else (None, [root])
     folder = os.path.normpath(os.path.abspath(start or os.getcwd()))
     repos = child_repositories(folder)
+    if repos:
+        note_repo(folder)
     return (folder if repos else None), repos
 
 
@@ -432,7 +475,7 @@ def hook_facts(wait=0.5):
     thread = threading.Thread(target=read, daemon=True)
     thread.start()
     thread.join(wait)
-    return box[0] if box and isinstance(box[0], dict) else {}
+    return note_hook(box[0] if box and isinstance(box[0], dict) else {})
 
 
 def load_config(root):
@@ -471,10 +514,11 @@ def listed_files(root):
     """Every file under a repository that git tracks or would add (committed, staged and untracked, ignored ones left
     out), or under a folder that is not one every file on disk but its child repositories': one listing, which a caller
     filters with matching(), so measuring a repository asks git once rather than once per pattern."""
-    if repo_root(root) is None:
-        return walk_files(root, ".")
-    out = run_git(["-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"])
-    return sorted({p for p in out.split("\0") if p})
+    with part("listing"):
+        if repo_root(root) is None:
+            return walk_files(root, ".")
+        out = run_git(["-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"])
+        return sorted({p for p in out.split("\0") if p})
 
 
 def matching(files, pattern):

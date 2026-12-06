@@ -9,8 +9,11 @@
     python -I scripts/bowline.py autosplit --hook | run --file <CLAUDE.md> | status | show --file <CLAUDE.md> | done --file <CLAUDE.md> | discard --file <CLAUDE.md>
     python -I scripts/bowline.py crew | claim <key> [--why <words>] [--new] | release <key>... | run -- <command> | after-rebase | after-push | before-edit --file <path>
     python -I scripts/bowline.py decisions find <word>... [--verbose] | records | section | after-question [--hook] | after-compact [--hook] | before-compact [--hook]
+    python -I scripts/bowline.py hooks [--days <n>]
 
-Each command is its own module beside this file and can be run directly with the same arguments.
+Each command is its own module beside this file and can be run directly with the same arguments. A hook's run, one
+with --hook or the doctor's --watch, --pending or --brief, adds a line to the record of the hooks' own time when it
+ends (hooktimes.py).
 """
 
 import os
@@ -28,6 +31,7 @@ COMMANDS = {
     "autosplit": ("autosplit", "prepare the split of an oversized CLAUDE.md in the background, on a branch: --hook, run, status, show, done, discard"),
     "crew": ("crew", "work beside other sessions in one repository: who is here, claim, release, say, run -- <command>, after-rebase, after-push, before-edit"),
     "decisions": ("decisions", "where a subject was decided, before a question goes to the person: find <word>..., records, section, after-question, after-compact, before-compact"),
+    "hooks": ("hooktimes", "the hooks' own time on this machine, and the slow stretches with what bowline ran beside them"),
 }
 LATER = {}
 
@@ -52,7 +56,16 @@ def main(argv=None):
         print(f"bowline: unknown command '{name}'.", file=sys.stderr)
         return usage()
     module = __import__(COMMANDS[name][0])
-    return module.main(rest)
+    import hooktimes
+    if not hooktimes.is_hook(name, rest):
+        return module.main(rest)
+    hooktimes.watch_programs()
+    code = None
+    try:
+        code = module.main(rest)
+        return code
+    finally:
+        hooktimes.write([name] + rest, code)
 
 
 if __name__ == "__main__":

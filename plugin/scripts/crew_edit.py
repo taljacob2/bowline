@@ -126,11 +126,12 @@ def measured(root, config, wait):
         wait = 0                                # a wait it cannot outlast would only cost the edit its seconds
     left = common.time_left()
     deadline = time.time() + (wait if left is None else max(0, min(wait, left)))
-    while time.time() < deadline:
-        time.sleep(0.1)
-        record = crew.cached_survey(root)
-        if record and age(record) <= limit:
-            break
+    with common.part("measuring wait"):
+        while time.time() < deadline:
+            time.sleep(0.1)
+            record = crew.cached_survey(root)
+            if record and age(record) <= limit:
+                break
     if record and age(record) <= limit:
         try:
             os.remove(measuring_path(root))         # the measuring finished; the next stale record may start another
@@ -252,7 +253,8 @@ def check(path, wait=None, session=None):
         # One worktree, so nothing to measure; the sessions in it may still hold claims of their own.
         return {"root": root, "rel": rel, "holders": [], "beside": near, "record": None, "claims": claims} if near else None
     record = measured(root, config, wait)
-    found = holders(record, claims, root, rel)
+    with common.part("worktrees compared"):
+        found = holders(record, claims, root, rel)
     return ({"root": root, "rel": rel, "holders": found, "beside": near, "record": record, "claims": claims}
             if found or near else None)
 
@@ -333,7 +335,7 @@ def already_told(root, session, found):
 
 def do_hook():
     """The PreToolUse hook: one warning as additionalContext, or nothing. Never a permission decision."""
-    facts = json.load(sys.stdin)
+    facts = common.note_hook(json.load(sys.stdin))
     tool_input = facts.get("tool_input") or {}
     path = tool_input.get("file_path") or tool_input.get("notebook_path")
     if not path or not os.path.isabs(str(path)):

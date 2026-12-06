@@ -2081,9 +2081,26 @@ moment, read from bowline's own records (a measuring of the worktrees, an autosp
 Never a prompt, a reply, a file's content or another program's command line. Kept 14 days, trimmed by the hook that
 writes, never sent anywhere, and read by a command that lists the slow stretches with what ran beside them.
 
+**The record, built.** `hooktimes.py` writes it, from `bowline.py`, after every run that is a hook's (`--hook`, or
+the doctor's `--watch`, `--pending` and `--brief`), and `bowline hooks` reads it: each hook's runs, the median and
+the slowest as Claude Code saw them, how many ran out of their budget, and the slow stretches, runs past half the
+limit hooks.json gives them or out of their budget within five minutes of each other, with what bowline had running
+beside them. Three choices were made in the building, by the session that built it, within the design: the line keeps
+node's start as well as Python's, both passed by the launcher as two numbers; the check holding the turn is named as
+a full or a small check, without the command bowline keeps for it, so that no command line enters the record; and
+the record is trimmed by the run that finds its first line more than 15 days old, under a lock of its own, so that
+the trim reads the whole file at most once a day. The programs are counted around `subprocess.run` itself, so every
+module's own helper for git is counted without a change of its own. A run whose launcher start is more than two
+minutes old keeps none, since the variable was inherited by a process the launcher did not start. The check before an
+edit that the launcher answers without Python, in a repository with one worktree, adds no line. Seven tests: a run
+adds one line with its time, programs and session and nothing of the reply; a command a person runs adds none; the
+launcher's two numbers arrive; a run past its budget is marked; what runs beside is named from bowline's records,
+from a worktree too, and never by a command line; old lines go once a day; a repository turns it off; and the report
+names each hook, its limit and the slow stretch with what ran beside it. Asked with these checks whether to push the
+record to main, not as a release, the person answered "Yes, push to main (Recommended)" (2026-12-06).
+
 **Left for later**, each a concrete piece of work this round does not hold:
 
-1. The record of the hooks' own time above, as designed, which the person chose to build; it comes in its own
-   commit after this one.
+1. Reading the record after the next slow stretch, to find what made the machine busy, with the person.
 2. The measuring of the worktrees on a spinning disk: how many at a time, and `--untracked-files=normal`, each
    measured against a cold run in a large repository before it changes.

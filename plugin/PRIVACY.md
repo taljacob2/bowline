@@ -1,7 +1,8 @@
 # Privacy
 
 This page says what the bowline plugin reads, writes and sends, for anyone who installs it. It applies from bowline
-0.6.2 on; what the crew reads and writes was added in 0.10.0, and its check before an edit in 0.11.0.
+0.6.2 on; what the crew reads and writes was added in 0.10.0, its check before an edit in 0.11.0, and the record of
+the hooks' own time in the version after 0.22.2.
 
 ## Who is behind bowline, and what they receive
 
@@ -81,6 +82,14 @@ Nothing else bowline does reaches the network.
   clear, Claude Code's process id and the time, in Claude Code's configuration folder (`bowline/crew/cleared.json`),
   so that the crew counts what the session claimed and said before the clear as its own. A link is kept for 30 days;
   nothing of it is sent.
+- A record of the hooks' own time, in Claude Code's configuration folder (`bowline/hooks.jsonl`), on your machine
+  only. Each time one of bowline's hooks runs, it adds one line: when it began, which hook, the event, the folder of
+  the repository it ran in, the session's random identifier, how many seconds node, Python and its own work took, the
+  seconds of its slowest parts, how many programs it started and how many of them were git, whether it ran out of its
+  time, its exit code, and what bowline itself had running in that repository at that moment (a measuring of the
+  worktrees, an autosplit worker, a check holding the turn, named by those words alone). Never a prompt, a reply, a
+  file's content or any program's command line. Only `bowline hooks` reads it; nothing of it is sent. Lines are kept
+  14 days, and a repository's `.claude/bowline.json` turns the record off for its hooks with `hookTimes.record: false`.
 - A hook entry in Claude Code's settings file, only when you run `memory setup` without the plugin.
 
 ## Personal data
@@ -92,7 +101,8 @@ names, email addresses or postal addresses, and it reads no one else's data.
 
 ## How long data is kept
 
-bowline keeps nothing of its own. The memory backup's commits stay in the memory folder and in your remote for as long
+bowline keeps nothing of its own but the record of the hooks' own time, whose lines it drops after 14 days. The
+memory backup's commits stay in the memory folder and in your remote for as long
 as you keep them, and you delete them as you would any git repository. Autosplit's state and log stay in the
 repository's git folder until `autosplit done` or `autosplit discard` removes them. What Anthropic keeps of a Claude
 Code session is governed by your own agreement with Anthropic.

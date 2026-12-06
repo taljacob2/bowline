@@ -23,6 +23,15 @@ bowline measures against are Claude Code's, not bowline's. When a limit moves, `
   - The check before an edit does not wait for a measuring of the worktrees that took longer than its two seconds
     last time, and starts none while the record is younger than four times that measuring's length. One such
     measuring, of 27 worktrees, held the disk for 2 minutes 48 seconds.
+- **A record of the hooks' own time, and `bowline hooks` to read it.** Claude Code keeps a hook's time only when the
+  hook printed something or was cancelled, so a slow stretch left no trace of what made the machine busy. Every run
+  of one of bowline's hooks now adds a line to `bowline/hooks.jsonl` in Claude Code's configuration folder, on this
+  machine only: the hook, the repository's folder, the session's id, the seconds node, Python and its own work took,
+  its slowest parts, how many programs and git commands it started, whether it ran out of its budget, and what
+  bowline had running beside it in that repository. Never a prompt, a reply, a file's content or a command line;
+  kept 14 days. `bowline hooks --days <n>` gives each hook's times and the slow stretches. The launcher passes Python
+  when node started it (`BOWLINE_NODE`, `BOWLINE_LAUNCHED`). New setting: `hookTimes.record`, true by default.
+  `PRIVACY.md` says what the record keeps.
 
 ## 0.22.2 (2026-12-06)
 

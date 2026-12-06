@@ -1315,6 +1315,10 @@ class Lock:
         self.wait = wait
 
     def __enter__(self):
+        with common.part("lock"):
+            return self.take()
+
+    def take(self):
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
         deadline = time.time() + self.wait
         while True:
@@ -2159,7 +2163,7 @@ def git_folder(command, word, start):
 def hook_place(words):
     """For a hook: the place the git command worked in, when the command is one of the given git commands; else None."""
     try:
-        facts = json.load(sys.stdin)
+        facts = common.note_hook(json.load(sys.stdin))
     except Exception:
         return None
     command = str((facts.get("tool_input") or {}).get("command") or "")
@@ -4125,7 +4129,7 @@ def main(argv=None):
     if options.action == "after-clear":
         try:
             if options.hook:
-                note_clear(json.load(sys.stdin))
+                note_clear(common.note_hook(json.load(sys.stdin)))
         except BaseException:  # noqa: BLE001 - a hook must never stop a clear
             pass
         return 0

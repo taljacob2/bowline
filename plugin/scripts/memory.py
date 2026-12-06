@@ -251,7 +251,7 @@ def do_push(options):
     folder = ""
     if options.hook:
         try:
-            facts = json.load(sys.stdin)
+            facts = common.note_hook(json.load(sys.stdin))
             transcript = facts.get("transcript_path") or ""
             # The notes beside the transcript, when they are backed up: those of the project the session started in,
             # wherever its folder has changed to since. A session in a worktree has its transcript in the worktree's

@@ -494,7 +494,7 @@ def hook_input():
     """What a hook's JSON on standard input says, or {} when there is none to read."""
     try:
         if sys.stdin is not None and not sys.stdin.isatty():
-            facts = json.load(sys.stdin)
+            facts = common.note_hook(json.load(sys.stdin))
             return facts if isinstance(facts, dict) else {}
     except Exception:
         pass
@@ -640,13 +640,15 @@ def do_watch(options):
             watch["pending"] = []
             save_watch(path, watch)
         if watch is not None and not workspace and time.monotonic() - STARTED < PROMPT_BUDGET_SECONDS:
-            line, changed = arrived_line(roots[0], watch, facts.get("transcript_path"))
+            with common.part("others"):
+                line, changed = arrived_line(roots[0], watch, facts.get("transcript_path"))
             if line:
                 print(line)
             if changed:
                 save_watch(path, watch)
         return 0
-    urgent = Survey(start, options.no_memory, quick=True).urgent()
+    with common.part("survey"):
+        urgent = Survey(start, options.no_memory, quick=True).urgent()
     keys = [key for f in urgent for key in finding_keys(f)]
     if watch is None:
         # No record yet: the session's start said whatever was there, so nothing counts as new this time.
@@ -681,7 +683,8 @@ def do_brief(options):
     line, names, sentence, links = None, [], None, []
     if not workspace:
         try:
-            line, names = others_line(roots[0])
+            with common.part("others"):
+                line, names = others_line(roots[0])
         except (Exception, common.OutOfTime):  # noqa: BLE001 - a hook must never fail a session's start
             line, names = None, []
         try:
@@ -689,12 +692,13 @@ def do_brief(options):
         except (Exception, common.OutOfTime):  # noqa: BLE001
             sentence = None
         try:
-            links = crew.link_findings(roots[0])
+            with common.part("links"):
+                links = crew.link_findings(roots[0])
         except (Exception, common.OutOfTime):  # noqa: BLE001
             links = []
     try:
-        survey = Survey(options.repo, options.no_memory, quick=True, links=bool(workspace))
-        urgent = survey.urgent()
+        with common.part("survey"):
+            urgent = Survey(options.repo, options.no_memory, quick=True, links=bool(workspace)).urgent()
     except common.OutOfTime:
         urgent = None
     except Exception:  # noqa: BLE001

@@ -196,7 +196,7 @@ def main(argv=None):
 
     if options.hook:
         try:
-            facts = json.load(sys.stdin)
+            facts = common.note_hook(json.load(sys.stdin))
         except Exception:
             return 0
         command = str((facts.get("tool_input") or {}).get("command") or "")

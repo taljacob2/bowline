@@ -78,8 +78,15 @@ if (words.join(" ") === "crew before-edit --hook") {
   stdio = ["pipe", "inherit", "inherit"];
 }
 
+// For the record of the hooks' own time (scripts/hooktimes.py): how long node took to start, and when it started
+// Python, so that Python can count its own start. Two numbers, in milliseconds; nothing else is added.
 for (const [program, ...before] of candidates) {
-  const result = spawnSync(program, [...before, "-I", entry, ...words], { stdio, input, windowsHide: true });
+  const env = {
+    ...process.env,
+    BOWLINE_NODE: String(Math.round(process.uptime() * 1000)),
+    BOWLINE_LAUNCHED: String(Date.now()),
+  };
+  const result = spawnSync(program, [...before, "-I", entry, ...words], { stdio, input, windowsHide: true, env });
   if (result.error && result.error.code === "ENOENT") {
     continue;
   }

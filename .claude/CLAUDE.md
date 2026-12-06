@@ -9,7 +9,7 @@ so that a first-time reader understands it without guessing.
 bowline is a Claude Code plugin and a guide that keep a project's knowledge within what Claude Code actually reads.
 The plugin, exactly as it ships, is the folder `plugin/`: `docs/facts.md` holds the limits with their sources,
 `defaults.json` the same as settings, `scripts/` the tools (`doctor`, `gate`, `budget`, `memory`, `init`, `move`,
-`autosplit`, `crew`, `decisions`) and `run.mjs`, the Node launcher the hooks and skills start, `skills/` the procedures Claude runs
+`autosplit`, `crew`, `decisions`, `hooktimes`) and `run.mjs`, the Node launcher the hooks and skills start, `skills/` the procedures Claude runs
 them through, `hooks/hooks.json` the plugin's hooks, and `templates/` what `init` writes into a repository. Outside it are
 what does not ship: `tests/`, the tests on scratch repositories; `evals/`, a replay that needs paid Claude Code
 sessions and that only a person starts; this folder; CI; and the marketplace file. bowline is

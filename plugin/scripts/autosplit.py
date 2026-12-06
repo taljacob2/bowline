@@ -240,7 +240,7 @@ def do_hook(options):
     cwd = None
     try:
         if sys.stdin is not None and not sys.stdin.isatty():
-            facts = json.load(sys.stdin)
+            facts = common.note_hook(json.load(sys.stdin))
             cwd = facts.get("cwd") or None
     except Exception:
         cwd = None
