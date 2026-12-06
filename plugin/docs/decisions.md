@@ -1969,3 +1969,118 @@ and a question that a `/clear` could not take back, the lock being held, goes at
    times, once recorded at 31.8 seconds). Each needs its own measure of what it does on a busy machine.
 2. What made the machine busy on 2026-11-21 and 2026-12-01. A record kept by the hooks of their own time would show
    it the next time, where now only Claude Code's record of the slowest runs exists.
+
+Both were taken up on 2026-12-06, in the entry below: the first is done there, and the record the second asks for
+was designed there and put to the person.
+
+## 2026-12-06: the hooks after a reply, at a session's start and before an edit fit their limits
+
+**The question.** The entry above left two pieces of work for later: the other hooks that ran past their limits, and
+what made the machine busy. The session that asked for the entry above passed both on, to be fixed the way the hook
+before a prompt was: short waits for a lock, git asked once, and a budget of each hook's own.
+
+**What was measured.** The entry above read the transcripts of the bowline repository's sessions. Every project on
+the first user's machine runs the same hooks, and their transcripts hold 10,986 runs with their time. Cancelled at
+the limit, between 2026-11-20 and 2026-12-06: the doctor's hook after a reply 69 times, autosplit's 43 times, the
+check before an edit 29 times (the longest recorded at 46 seconds), and the doctor's hook at a session's start 17
+times. Most were in two places: the safe-simulator repository, which has 29 worktrees, and the person's folder of
+repositories, which is not a git repository itself. They went on to the day of this entry. Every repository on that
+machine is on a USB hard disk. Each hook was then run in its own process with the input Claude Code gives it, on
+those places, counting the programs it started, the folders it walked and the locks it waited on, and writing
+nothing:
+
+- The doctor after a reply, in the folder of repositories: 352 seconds, 13,636 folders walked. It lists the folder's
+  own files by a walk of every subfolder that is not a repository, so it never once finished in its 20 seconds there.
+- The same in safe-simulator, cold: 16.5 seconds, 12.2 of them in two `git ls-files --others`, one for the budget
+  check and one for the check of the records of decisions; each walks the whole working tree for untracked files.
+  The second run, warm: 0.5 seconds.
+- The doctor at a session's start, in a worktree of safe-simulator: 17 programs, among them the same two listings,
+  `git worktree list` twice, git asked twice about the commit one stamp names, and the shared git folder asked twice.
+- Autosplit after a reply: one full listing of the working tree, though a split only ever starts on a CLAUDE.md that
+  is committed. It runs at the same moment as the doctor's hook, which walks the same tree.
+- The check before an edit, in a worktree of safe-simulator: 3.3 seconds on a quiet machine, 1.1 of them to start
+  `crew refresh` and 2 to wait for it. That refresh then measured 27 worktrees, eight at a time, for 2 minutes 48
+  seconds, and while it ran a `git log` in the bowline repository, on the same disk, waited more than two minutes. The
+  hook starts a refresh whenever the record is a minute old and none started in the last five minutes, so while
+  sessions edit in a repository that large, its worktrees are measured most of the time.
+- Locks: none of these hooks waits on one beyond the two seconds of the entry above.
+
+What made the machine busy is still not proven. The measuring the check before an edit starts is one cause the
+probes show. A count against the transcripts was inconclusive: 7 in 100 of the slow runs began within four minutes
+after a run of that check that waited, against 4 in 100 of all runs, because Claude Code records a run of the check
+before an edit only when it prints something or is cancelled, so most refreshes left no trace. Not observed: whether
+Claude Code ends the processes a cancelled hook started; no such process was found running during the probes.
+
+**The decision.** Each of the four hooks fits inside about half its limit, the other half being for node and Python
+to start on a busy machine, as the entry above chose for the hook before a prompt.
+
+- **A budget of its own.** 10 seconds for the doctor's hook after a reply, autosplit's after a reply and at a
+  session's end, and the doctor's at a session's start, which Claude Code gives 20 each; 7 seconds for the check
+  before an edit, which it gives 15 (`doctor.REPLY_BUDGET_SECONDS`, `doctor.START_BUDGET_SECONDS`,
+  `autosplit.HOOK_BUDGET_SECONDS`, `crew_edit.EDIT_BUDGET_SECONDS`). Counted from Python's start. Once it is spent,
+  a git command still running is stopped, since its timeout is the time the budget has left, a walk of folders
+  stops between two folders, and no further file is read (`common.budget`, `common.OutOfTime`). Then each hook
+  leaves its work for its next run. After a reply the doctor says nothing and leaves its record as it was, so the
+  next reply measures again, and autosplit starts nothing; it looks at the time before it takes a split's record, so
+  a worker is never half started. Before an edit the check says nothing and records nothing as told, so the next
+  edit of the file says it. At a session's start, what is about the start itself comes first: the line about other
+  sessions, the sentence about looking a decision up, and the links inside the worktrees, which a removal could
+  delete through. The survey of the instructions and the memory comes last; when the budget ends it, one sentence
+  says that they were not measured, and the record keeps nothing as told, so the check after the first reply says
+  every finding to the person.
+- **Git asked once.** One listing of the files per run of the doctor: the budget check's, which the check of the
+  records of decisions now reads. One question per commit that the stamps name. The main checkout is found from the
+  shared git folder that the run already asked for (`common.main_checkout`). Autosplit lists only the CLAUDE.md files
+  in git's index (`git ls-files --cached`), which reads no folder of the working tree; a file that is not committed
+  waited before, and still does.
+- **A folder of repositories, by what a session there loads.** In a folder that is not a git repository, the hooks
+  measure its root CLAUDE.md, its rules and its skills, and every repository in it as before
+  (`budget.own_listing`). The report, `/bowline:doctor`, still walks the whole folder, a CLAUDE.md deep in its own
+  subfolders included. Measured again with this, the hook after a reply took 0.67 seconds in the folder that took
+  352.
+- **A measuring rests before the next.** The record of what each worktree changed keeps how long its measuring took
+  ("took"). The check before an edit does not wait for a measuring that took longer than its two seconds of waiting,
+  and it starts none while the record is younger than four times that length (`crew_edit.REST_TIMES`), capped at the
+  hour after which a record is not used at all, so the measuring holds a slow disk at most a fifth of the time.
+
+**Not chosen.** Longer limits: each of these hooks holds something, a session's start, an edit or the end of a
+reply, and on a busy machine the extra seconds would go to waiting for lines that can come one reply or one edit
+later. Joining autosplit's check to the doctor's hook after a reply, which would have shared one listing: autosplit
+also runs at a session's end, where the doctor does not, and reading the index it no longer walks the tree. Measuring
+in the background after a reply, as the check before an edit does: the reminder to the person would come one reply
+late every time, to spare time only on a slow disk. Within the measuring itself, `git status --untracked-files=all`
+and eight worktrees at a time, which may cost a spinning disk more than they save: not measured, left for later.
+
+**Who chose.** The session that started this one gave the task and the way to fix it. The session that did it chose
+the four budgets' lengths, the order at a session's start, measuring a folder's hooks by what a session loads, and the
+rest of four times; the person has not ruled on them yet.
+
+**What was checked.** Eleven tests on scratch repositories: a reply past its budget says nothing and the next says the
+finding; a reply lists the files once; a start past its budget says its own lines and the first reply says the
+findings; a folder's hooks walk its rules and not the folder, while the report still finds a CLAUDE.md deep in it;
+the main checkout is found from a worktree without asking git again; autosplit reads the index and starts its split,
+never walking the working tree; autosplit past its budget starts nothing and the next reply does; the check before an
+edit does not wait for a measuring longer than its wait, starts none while the last one rests, and past its budget
+says nothing and says it at the next edit; and git is asked once about a commit three stamps name. Run on 0.22.2's
+scripts, all eleven fail: seven by what the hook does, four because the budget they set does not exist there. Run
+again on the same places, the doctor's hook after a reply started 12 programs instead of 15 with one listing, the one
+at a start 13 instead of 17, and autosplit read the index. Not measured: a cold run in safe-simulator after the
+change, since the disk's cache cannot be emptied on purpose; the hooks in a live session started with `--plugin-dir`.
+
+**A record of the hooks' own time**, the second piece of work above, is designed and not built: it waits on the
+person. It would be one file per machine, `bowline/hooks.jsonl` in Claude Code's configuration folder, because a slow
+stretch crosses repositories (on 2026-12-05 at 11:55 UTC, hooks ran long in three places on one disk within ten
+seconds).
+Each run of a hook would add one line: when it began, the hook, the repository's folder and the session's id; the
+seconds of its own work, the seconds Python took to start, and its slowest parts; how many git commands it started
+and how long they took; whether its budget ran out; and the work bowline itself had running in that repository at
+that moment, read from bowline's own records (a measuring of the worktrees, an autosplit worker, a check holding the
+turn). Never a prompt, a reply, a file's content or another program's command line. Kept 14 days, trimmed by the hook
+that writes, never sent anywhere, and read by a command that lists the slow stretches with what ran beside them.
+
+**Left for later**, each a concrete piece of work this round does not hold:
+
+1. The record of the hooks' own time above, once the person has said whether to build it as designed, and whether a
+   run that ends past half its budget should also note the heaviest programs then running on the machine.
+2. The measuring of the worktrees on a spinning disk: how many at a time, and `--untracked-files=normal`, each
+   measured against a cold run in a large repository before it changes.

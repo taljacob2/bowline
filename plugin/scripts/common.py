@@ -10,6 +10,8 @@ import sys
 import threading
 import time
 
+# When this run began, as close to Python's own start as a module can see it; a hook's budget is counted from here.
+STARTED = time.monotonic()
 PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG_FILE = ".claude/bowline.json"
 # Claude Code reads both of these as the project's instructions, whole, at a session's start (docs/facts.md).
@@ -27,10 +29,74 @@ def root_claude_md(root):
     return [path for path in ROOT_CLAUDE_MD if os.path.isfile(os.path.join(root, path))]
 
 
+# A hook's own time. Claude Code cancels a hook that runs past the timeout hooks.json gives it, ends its process and
+# every process it started, and drops everything it printed. On the first user's machine, whose repositories are on a
+# USB hard disk, the hooks after a reply, at a session's start and before an edit did so about 150 times between
+# 2026-11-20 and 2026-12-06, each time a git command or a walk of folders waited on the disk. A hook that sets a budget
+# ends its own work first: once the budget is spent, a git command still running is stopped, a walk of folders stops,
+# and OutOfTime goes up to the hook, which says nothing more and leaves its records as they were, so that its next run
+# does the work. Without a budget, as in every command a person runs, nothing here changes anything.
+_DEADLINE = [None]
+
+
+class OutOfTime(BaseException):
+    """The budget of the run is spent. A BaseException, so that the code that catches Exception to go on without one
+    fact does not go on past the budget on an answer it never got."""
+
+
+class budget:
+    """Sets the run's budget for what runs inside the with block, counted from started (common.STARTED by default),
+    and clears it at the end, so that a test that calls a hook in-process leaves no budget behind it."""
+
+    def __init__(self, seconds, started=None):
+        self.deadline = (STARTED if started is None else started) + seconds
+
+    def __enter__(self):
+        _DEADLINE[0] = self.deadline
+        return self
+
+    def __exit__(self, *problem):
+        _DEADLINE[0] = None
+        return False
+
+
+def time_left():
+    """The seconds of the budget that are left, or None when the run has no budget."""
+    return None if _DEADLINE[0] is None else _DEADLINE[0] - time.monotonic()
+
+
+def check_time():
+    """Raises OutOfTime when the run's budget is spent; nothing when it has none."""
+    left = time_left()
+    if left is not None and left <= 0:
+        raise OutOfTime()
+
+
+def timeout_for(limit=None):
+    """The timeout for a program started now: the budget's time left, or limit when it comes sooner or the run has no
+    budget (None waits as long as the program takes). Raises OutOfTime when the budget is spent already."""
+    left = time_left()
+    if left is None:
+        return limit
+    if left <= 0:
+        raise OutOfTime()
+    return left if limit is None else min(limit, left)
+
+
+def timed_out():
+    """For a caller whose program was stopped by its timeout: raises OutOfTime when the budget stopped it, so that the
+    caller never reads a stopped program's silence as its answer. Returns when the caller's own limit stopped it."""
+    left = time_left()
+    if left is not None and left <= 0.05:
+        raise OutOfTime()
+
+
 def run_git(args, cwd=None, check=True):
     """Runs git and returns its stdout as text. Exits with code 2 when git is missing or fails and check is set."""
     try:
-        result = subprocess.run(["git", *args], cwd=cwd, capture_output=True, check=False)
+        result = subprocess.run(["git", *args], cwd=cwd, capture_output=True, check=False, timeout=timeout_for())
+    except subprocess.TimeoutExpired:
+        raise OutOfTime()                   # only a budget gives this call a timeout
     except FileNotFoundError:
         print("bowline: git was not found on this machine.", file=sys.stderr)
         sys.exit(2)
@@ -144,7 +210,11 @@ def repo_root(start=None):
     start = start or os.getcwd()
 
     def compute():
-        result = subprocess.run(["git", "-C", start, "rev-parse", "--show-toplevel"], capture_output=True)
+        try:
+            result = subprocess.run(["git", "-C", start, "rev-parse", "--show-toplevel"], capture_output=True,
+                                    timeout=timeout_for())
+        except subprocess.TimeoutExpired:
+            raise OutOfTime()               # only a budget gives this call a timeout
         if result.returncode != 0:
             return None
         return os.path.normpath(result.stdout.decode("utf-8", "replace").strip())
@@ -163,8 +233,11 @@ def git_common_dir(root):
         try:
             result = subprocess.run(["git", "-c", "core.quotepath=false", "-C", root, "rev-parse", "--path-format=absolute",
                                      "--git-common-dir"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                    stdin=subprocess.DEVNULL, timeout=120)
-        except (OSError, subprocess.TimeoutExpired):
+                                    stdin=subprocess.DEVNULL, timeout=timeout_for(120))
+        except subprocess.TimeoutExpired:
+            timed_out()
+            return None
+        except OSError:
             return None
         out = result.stdout.decode("utf-8", "replace").strip() if result.returncode == 0 else ""
         return os.path.normpath(out) if out else None
@@ -281,13 +354,13 @@ def left_alone_fix(root, name=None):
 def main_checkout(start=None):
     """The repository's main checkout, even from a worktree: Claude Code keys the memory folder on it. Outside a
     repository, the folder itself: Claude Code keys the memory of a session started there on that folder."""
-    if repo_root(start) is None:
+    root = repo_root(start)
+    if root is None:
         return os.path.normpath(os.path.abspath(start or os.getcwd()))
-    out = run_git(["-C", start or os.getcwd(), "rev-parse", "--path-format=absolute", "--git-common-dir"]).strip()
-    common = os.path.normpath(out)
-    if os.path.basename(common) == ".git":
+    common = git_common_dir(root)               # asked of git once per run, and not at all from a main checkout
+    if common and os.path.basename(common) == ".git":
         return os.path.dirname(common)
-    return repo_root(start)
+    return root
 
 
 def config_dir():
@@ -414,6 +487,7 @@ def walk_files(root, pattern):
     repositories, .git folders and node_modules are not entered."""
     found = []
     for folder, dirs, files in os.walk(root):
+        check_time()                            # a hook's budget ends a walk of a large folder between two folders
         dirs[:] = sorted(d for d in dirs if d not in (".git", "node_modules") and not os.path.exists(os.path.join(folder, d, ".git")))
         rel_folder = os.path.relpath(folder, root).replace("\\", "/")
         for name in files:
@@ -424,6 +498,7 @@ def walk_files(root, pattern):
 
 
 def read_text(path):
+    check_time()                                # a file read on a busy disk can wait as long as a git command
     with open(path, encoding="utf-8", errors="replace", newline="") as handle:
         return handle.read()
 

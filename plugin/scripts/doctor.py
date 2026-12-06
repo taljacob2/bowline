@@ -55,6 +55,9 @@ crossed the line target, a rules area over its budget, the memory index at its c
 systemMessage, which Claude Code shows to the person, and keeps it pending for Claude. --pending prints what is pending
 as plain text, which Claude Code adds to Claude's context at the person's next prompt, and clears it. A finding's
 identity is its words with the numbers blanked, so a file that keeps growing is one reminder, not one per reply.
+--watch and --brief each work within a budget of their own, half the 20 seconds Claude Code gives them
+(REPLY_BUDGET_SECONDS, START_BUDGET_SECONDS), and leave what the budget cut to their next run; in a folder of
+repositories that is not a git repository, they measure the folder by what a session started there loads.
 """
 
 import argparse
@@ -314,9 +317,11 @@ class Survey:
     None for a single repository; `findings` every finding, each prefixed with its repository's name when there are
     several, or None when the path is in no repository and holds none. In a folder, the repositories are measured
     WORKERS at a time; on_part is called with each part in order as soon as it and every one before it are done, and
-    on_progress with (done, total) as each completes. folder_only measures the folder itself and no repository."""
+    on_progress with (done, total) as each completes. folder_only measures the folder itself and no repository. quick
+    is for a hook: a folder that is not a repository is measured by budget.own_listing, not by a walk of all of it.
+    links False leaves out the warning about a link inside a worktree, for a caller that found those first."""
 
-    def __init__(self, start, no_memory, folder_only=False, on_part=None, on_progress=None):
+    def __init__(self, start, no_memory, folder_only=False, on_part=None, on_progress=None, quick=False, links=True):
         self.workspace, self.roots = common.roots_for(start)
         self.parts, self.findings = [], None
         self.folder_only = folder_only
@@ -325,7 +330,7 @@ class Survey:
         if self.workspace is None:
             root = self.roots[0]
             config = common.load_config(root)
-            findings, facts = repository_findings(root, config)
+            findings, facts = repository_findings(root, config, links)
             if not no_memory:
                 findings += memory_findings(root, config)
             self.findings = findings
@@ -333,7 +338,10 @@ class Survey:
             return
         self.findings = []
         shared = common.load_config(self.workspace)
-        budget_findings, facts = budget.measure(self.workspace, shared)
+        # A hook measures a folder that is not a repository by what a session started there loads (budget.own_listing).
+        quickly = quick and not common.is_repository(self.workspace)
+        budget_findings, facts = budget.measure(self.workspace, shared,
+                                                budget.own_listing(self.workspace, shared) if quickly else None)
         own = claude_md_findings(self.workspace, shared, facts) + workspace_findings(self.workspace, facts) + budget_findings
         if common.is_repository(self.workspace):
             # A folder that is its own git repository: its own files are committed, gated and split like a repository's.
@@ -369,7 +377,7 @@ class Survey:
         return [f for f in self.findings or [] if f.level in ("problem", "warning")]
 
 
-def repository_findings(root, config):
+def repository_findings(root, config, links=True):
     """One repository's findings, in the doctor's order, and the sizes measured on the way. In a repository bowline
     leaves untouched, each finding is a note that says so and what the person can do instead, because a fix bowline may
     not make is not theirs to make either, and the line at a session's start should not repeat it every time."""
@@ -381,16 +389,16 @@ def repository_findings(root, config):
             finding.fix = common.left_alone_fix(root)
             finding.fix_many = common.left_alone_fix(root, "<repository>")
         # A link inside a worktree stays a warning: taking it away writes nothing into the repository.
-        return findings + crew.link_findings(root), facts
+        return findings + (crew.link_findings(root) if links else []), facts
     findings = claude_md_findings(root, config, facts)
     findings += autosplit.findings(root, config, facts)
     findings += budget_findings
     findings += root_claude_md_findings(root, facts)
     findings += layout_findings(root)
     findings += crew.findings(root, config)
-    findings += crew.link_findings(root)
+    findings += crew.link_findings(root) if links else []
     findings += crew_edit.findings(root, config)
-    findings += decisions.findings(root, config)
+    findings += decisions.findings(root, config, facts.get("files"))
     autosplit.adjust(findings, root, config, facts)
     return findings, facts
 
@@ -592,6 +600,16 @@ def asked_question(facts, pending, workspace, roots, watch_path):
 # seven times, and five times it ran past the limit and its words were lost (2026-11-21 to 2026-12-01).
 PROMPT_BUDGET_SECONDS = 5
 
+# Claude Code cancels the hook after a reply (--watch) and the one at a session's start (--brief) after 20 seconds.
+# Past this many seconds of their own, a git command still running is stopped and the hook ends its work
+# (common.budget): after a reply it says nothing and leaves its record as it was, so the next reply measures again;
+# at a start it leaves out the doctor's findings, which the first reply's check then says. The other ten seconds are
+# for starting node and Python. In safe-simulator, cold, the watch took 16.5 seconds, 12.2 of them in two listings of
+# every file; the transcripts of this machine hold 69 runs after a reply and 17 at a start cancelled at the limit,
+# from 2026-11-20 to 2026-12-06.
+REPLY_BUDGET_SECONDS = 10
+START_BUDGET_SECONDS = 10
+
 
 def do_watch(options):
     """The Stop hook (--watch) and the UserPromptSubmit hook (--pending). Prints nothing when there is nothing new.
@@ -628,7 +646,7 @@ def do_watch(options):
             if changed:
                 save_watch(path, watch)
         return 0
-    urgent = Survey(start, options.no_memory).urgent()
+    urgent = Survey(start, options.no_memory, quick=True).urgent()
     keys = [key for f in urgent for key in finding_keys(f)]
     if watch is None:
         # No record yet: the session's start said whatever was there, so nothing counts as new this time.
@@ -642,6 +660,76 @@ def do_watch(options):
         watch["pending"] = (watch["pending"] + lines)[-10:]
         print(json.dumps({"systemMessage": "bowline: " + "\n".join(lines)}))
     save_watch(path, watch)
+    return 0
+
+
+CUT_SHORT = ("bowline did not finish measuring {whose} within the time a session's start may take, so nothing is "
+             "said of them here; the check after your first reply says what it finds, and /bowline:doctor gives the "
+             "whole report.")
+
+
+def do_brief(options):
+    """The SessionStart hook (--brief), within START_BUDGET_SECONDS of its own. What is about this session's start is
+    worked out first: the line about other sessions, the sentence about decisions and the links inside the worktrees,
+    which a removal could delete through. The survey of the instructions and the memory comes last; when the budget
+    runs out during it, its findings are left out, the record keeps nothing as told, and the watch after the first
+    reply says them to the person."""
+    workspace, roots = common.roots_for(options.repo)
+    if not roots:
+        return 0
+    path = watch_file(workspace, roots)
+    line, names, sentence, links = None, [], None, []
+    if not workspace:
+        try:
+            line, names = others_line(roots[0])
+        except (Exception, common.OutOfTime):  # noqa: BLE001 - a hook must never fail a session's start
+            line, names = None, []
+        try:
+            sentence = decisions.start_line(roots[0], common.load_config(roots[0]))
+        except (Exception, common.OutOfTime):  # noqa: BLE001
+            sentence = None
+        try:
+            links = crew.link_findings(roots[0])
+        except (Exception, common.OutOfTime):  # noqa: BLE001
+            links = []
+    try:
+        survey = Survey(options.repo, options.no_memory, quick=True, links=bool(workspace))
+        urgent = survey.urgent()
+    except common.OutOfTime:
+        urgent = None
+    except Exception:  # noqa: BLE001
+        return 0
+    try:
+        if urgent is None:
+            # Nothing counts as told, so the first reply's watch says every finding; what waits for Claude stays.
+            watch = load_watch(path) or {"pending": []}
+            save_watch(path, {"told": [], "pending": watch["pending"], "others": names})
+        else:
+            save_watch(path, {"told": [key for f in links + urgent for key in finding_keys(f)], "pending": [],
+                              "others": names})
+    except Exception:  # noqa: BLE001
+        return 0
+    # A link inside a worktree comes first and whole, why included, on a line of its own: a removal that follows it
+    # deletes files, and it is not about the instructions or the memory, so it must never wait behind three of those.
+    links = links + [f for f in urgent or [] if f.topic == "links"]
+    rest = [f for f in urgent or [] if f.topic != "links"]
+    for finding in links[:LINKS_SHOWN]:
+        print(f"bowline: {finding.what} {finding.why} Fix: {finding.fix}")
+    if len(links) > LINKS_SHOWN:
+        print(f"bowline: {common.count(len(links) - LINKS_SHOWN, 'more worktree holds', 'more worktrees hold')} such "
+              "a link; /bowline:doctor lists each.")
+    whose = "the instructions or the memory of this folder's repositories" if workspace else "this repository's instructions or memory"
+    if urgent is None:
+        print(CUT_SHORT.format(whose=whose))
+    elif rest:
+        print(f"bowline found {len(rest)} thing(s) worth a look about {whose}; run /bowline:doctor for the report. The first:")
+        for finding in rest[:3]:
+            print(f"- {finding.what} Fix: {finding.fix or 'see the doctor'}")
+    # Before the line about other sessions, which is long and speaks of what may never happen in this session.
+    if sentence:
+        print(sentence)
+    if line:
+        print(line)
     return 0
 
 
@@ -660,50 +748,18 @@ def main(argv=None):
     options = parser.parse_args(argv)
     if options.watch or options.pending:
         try:
-            return do_watch(options)
-        except BaseException:  # noqa: BLE001 - a hook must never fail a reply or a prompt
+            if options.pending:
+                return do_watch(options)
+            with common.budget(REPLY_BUDGET_SECONDS, STARTED):
+                return do_watch(options)
+        except BaseException:  # noqa: BLE001 - a hook must never fail a reply or a prompt; OutOfTime ends it here
             return 0
     if options.brief:
         try:
-            survey = Survey(options.repo, options.no_memory)
-            if survey.findings is None:
-                return 0
-            urgent = survey.urgent()
-        except Exception:
+            with common.budget(START_BUDGET_SECONDS, STARTED):
+                return do_brief(options)
+        except BaseException:  # noqa: BLE001 - a hook must never fail a session's start
             return 0
-        try:
-            line, names = others_line(survey.roots[0]) if not survey.workspace else (None, [])
-        except Exception:  # noqa: BLE001 - a hook must never fail a session's start
-            line, names = None, []
-        try:
-            save_watch(watch_file(survey.workspace, survey.roots),
-                       {"told": [key for f in urgent for key in finding_keys(f)], "pending": [], "others": names})
-        except Exception:
-            return 0
-        # A link inside a worktree comes first and whole, why included, on a line of its own: a removal that follows it
-        # deletes files, and it is not about the instructions or the memory, so it must never wait behind three of those.
-        links = [f for f in urgent if f.topic == "links"]
-        rest = [f for f in urgent if f.topic != "links"]
-        for finding in links[:LINKS_SHOWN]:
-            print(f"bowline: {finding.what} {finding.why} Fix: {finding.fix}")
-        if len(links) > LINKS_SHOWN:
-            print(f"bowline: {common.count(len(links) - LINKS_SHOWN, 'more worktree holds', 'more worktrees hold')} such "
-                  "a link; /bowline:doctor lists each.")
-        if rest:
-            whose = "the instructions or the memory of this folder's repositories" if survey.workspace else "this repository's instructions or memory"
-            print(f"bowline found {len(rest)} thing(s) worth a look about {whose}; run /bowline:doctor for the report. The first:")
-            for finding in rest[:3]:
-                print(f"- {finding.what} Fix: {finding.fix or 'see the doctor'}")
-        # Before the line about other sessions, which is long and speaks of what may never happen in this session.
-        try:
-            sentence = None if survey.workspace else decisions.start_line(survey.roots[0], survey.parts[0][3])
-        except Exception:  # noqa: BLE001 - a hook must never fail a session's start
-            sentence = None
-        if sentence:
-            print(sentence)
-        if line:
-            print(line)
-        return 0
 
     workspace, roots = common.roots_for(options.repo)
     if not roots:

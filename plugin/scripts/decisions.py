@@ -278,16 +278,16 @@ def quoted(lines, index, at):
     return before.count('"') % 2 == 1 or before.count("`") % 2 == 1
 
 
-def approvals_by_reference(root, config):
+def approvals_by_reference(root, config, files=None):
     """The lines of the records of decisions that approve a number of things by reference, such as "all three as
     recommended", outside quotation marks: (path, line number, the phrase, the line). Nothing when the repository set
-    the pattern (decisions.byReference) to an empty one."""
+    the pattern (decisions.byReference) to an empty one. files is the repository's listing when the caller has it."""
     pattern = settings(config).get("byReference")
     if not pattern:
         return []
     expression = re.compile(pattern, re.IGNORECASE)
     found = []
-    for path in record_files(common.listed_files(root), config):
+    for path in record_files(common.listed_files(root) if files is None else files, config):
         try:
             lines = common.read_text(os.path.join(root, path)).replace("\r\n", "\n").split("\n")
         except OSError:
@@ -362,14 +362,16 @@ OFFER_THE_SECTION = " /bowline:conventions adds the rule's two bullets to the re
 PLACES_SHOWN = 3
 
 
-def findings(root, config):
+def findings(root, config, files=None):
     """The doctor's two findings about decisions. A warning when an entry of the records approves by reference: it
     names up to PLACES_SHOWN places, and each labelled line is one thing of its own (keys), so that a line written
     during a session is told once and a line that was there all along is not told again. And a note when the
     repository's instructions have no section about looking a decision up; the line at a session's start is where a
     session meets that unasked (start_line), and this is its long form for a person who reads the report."""
     out = []
-    places = approvals_by_reference(root, config)
+    # The listing the budget check made in the same run, when the doctor passes it: a second `git ls-files` walks the
+    # whole working tree again for untracked files, six seconds on a cold USB hard disk.
+    places = approvals_by_reference(root, config, files)
     if places:
         shown = "; ".join(f"{path}:{number} says \"{phrase}\"" for path, number, phrase, _ in places[:PLACES_SHOWN])
         more = f"; and {len(places) - PLACES_SHOWN} more" if len(places) > PLACES_SHOWN else ""

@@ -23,7 +23,11 @@ The first two are read from what the crew last measured (crew.cached_survey, kep
 never measured here: a hook answers before every edit, and measuring nineteen worktrees on a slow disk took 140
 seconds on the first repository that used it. When that record is older than crew.changedCacheSeconds, the hook starts
 `crew refresh` as a process of its own, waits a moment for it, and otherwise answers from the record it has, so an edit
-never waits for a slow disk.
+never waits for a slow disk. It does not wait when the last measuring took longer than that moment, and it starts none
+while the record is younger than REST_TIMES the time the last one took: measuring 27 worktrees of a large repository
+on a USB hard disk took 2 minutes 48 seconds and held the disk all that time, and every other session's git waited
+behind it. The hook ends its own work after EDIT_BUDGET_SECONDS, says nothing then, and says it at the next edit of
+the file.
 
 The hook answers as additionalContext, which Claude Code puts next to the tool's result, and gives no permission
 decision, so the edit goes through the person's usual permission flow and is never blocked; a warning that stopped
@@ -46,6 +50,13 @@ import crew  # noqa: E402
 BOWLINE_PY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bowline.py")
 # How long a hook waits for the worktrees to be measured again before it answers from the record it has.
 HOOK_WAIT_SECONDS = 2
+# Claude Code cancels the hook after 15 seconds and drops what it said. Past this many seconds of its own, the git
+# commands that compare the other worktrees' commits are stopped and the hook says nothing (common.budget); the edit's
+# next hook says it. The transcripts of the first user's machine hold 29 runs cancelled at the limit, one at 46 seconds.
+EDIT_BUDGET_SECONDS = 7
+# After a measuring that took T seconds, the next starts no sooner than REST_TIMES * T seconds after it ended, so that
+# the measuring the hooks start in the background holds a slow disk at most a fifth of the time.
+REST_TIMES = 4
 # A record older than this says nothing true about who works here now; a hook that has only this stays silent.
 TOO_OLD_SECONDS = 3600
 # A measuring process that started this long ago and wrote nothing is taken for stopped, and another may start.
@@ -88,18 +99,33 @@ def start_measuring(root):
     return True
 
 
+def rest_seconds(record, limit):
+    """How old a record may grow before a hook starts measuring again: crew.changedCacheSeconds, or REST_TIMES the
+    seconds its own measuring took when that is longer, never more than TOO_OLD_SECONDS."""
+    took = record.get("took") if record else None
+    took = took if isinstance(took, (int, float)) and not isinstance(took, bool) and took > 0 else 0
+    return min(TOO_OLD_SECONDS, max(limit, REST_TIMES * took))
+
+
 def measured(root, config, wait):
-    """The record a check answers from. A fresh one is taken as it is. Otherwise a measuring starts and the check waits
-    up to `wait` seconds for it, then takes whatever is kept unless it is too old to mean anything. wait None is a
-    person's question, which may take as long as measuring takes."""
+    """The record a check answers from. A fresh one is taken as it is, and so is one younger than rest_seconds. Otherwise
+    a measuring starts and the check waits up to `wait` seconds for it, unless the last one took longer than that, then
+    takes whatever is kept unless it is too old to mean anything. wait None is a person's question, which may take as
+    long as measuring takes."""
     limit = cache_seconds(config)
     record = crew.cached_survey(root)
     if record and age(record) <= limit:
         return record
     if wait is None:
         return crew.survey(crew.Place(root))
+    if record and age(record) <= rest_seconds(record, limit):
+        return record
     start_measuring(root)
-    deadline = time.time() + wait
+    took = record.get("took") if record else None
+    if isinstance(took, (int, float)) and took > wait:
+        wait = 0                                # a wait it cannot outlast would only cost the edit its seconds
+    left = common.time_left()
+    deadline = time.time() + (wait if left is None else max(0, min(wait, left)))
     while time.time() < deadline:
         time.sleep(0.1)
         record = crew.cached_survey(root)
@@ -314,7 +340,8 @@ def do_hook():
         return 0
     session = (crew.own_session(str(facts.get("session_id") or "") or None, facts.get("transcript_path"))
                or crew.this_session())
-    found = check(str(path), wait=HOOK_WAIT_SECONDS, session=session)
+    with common.budget(EDIT_BUDGET_SECONDS):   # past it OutOfTime: nothing said, nothing recorded as told
+        found = check(str(path), wait=HOOK_WAIT_SECONDS, session=session)
     if not found or already_told(found["root"], session or "", found):
         return 0
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": words(found)}}))

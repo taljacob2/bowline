@@ -49,8 +49,12 @@ BOWLINE_PY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bowline.p
 
 def git(cwd, *args, timeout=300):
     """Runs git and returns (exit code, its output as text); a non-zero exit is returned, never raised."""
-    result = subprocess.run(["git", "-C", cwd, *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            stdin=subprocess.DEVNULL, timeout=timeout)
+    try:
+        result = subprocess.run(["git", "-C", cwd, *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                stdin=subprocess.DEVNULL, timeout=common.timeout_for(timeout))
+    except subprocess.TimeoutExpired:
+        common.timed_out()                  # the hook's budget, spent: OutOfTime
+        raise
     return result.returncode, result.stdout.decode("utf-8", "replace")
 
 
@@ -213,8 +217,24 @@ def repositories_to_split(start):
     return own + [root for root in roots if common.writes_allowed(root)]
 
 
+# Claude Code cancels the hooks after a reply and at a session's end after 20 seconds. Past this many seconds of its own
+# the hook stops (common.budget) and starts nothing; the next reply looks again. A worker is never left half started:
+# the time is looked at before a split's record is taken, and nothing after that waits on git.
+HOOK_BUDGET_SECONDS = 10
+
+
+def committed_listing(root):
+    """The CLAUDE.md files of a repository that its index holds, by their paths from its top: what a split may start
+    on, since a file not committed waits (waiting_reason). git reads them from the index alone, without the walk of
+    the working tree for untracked files that a full listing makes: that walk took six seconds in a large repository
+    on a cold USB hard disk, and the doctor's hook after the same reply walks the same tree at the same moment."""
+    out = common.run_git(["-C", root, "ls-files", "-z", "--cached", "--", "*CLAUDE.md"], check=False)
+    return sorted({path for path in out.split("\0") if path and path.split("/")[-1] == "CLAUDE.md"})
+
+
 def do_hook(options):
-    """What the Stop and SessionEnd hooks run: prints nothing, exits 0, starts at most one worker per oversized file."""
+    """What the Stop and SessionEnd hooks run: prints nothing, exits 0, starts at most one worker per oversized file,
+    within HOOK_BUDGET_SECONDS of its own."""
     if os.environ.get(WORKER_MARK):
         return 0
     cwd = None
@@ -224,15 +244,21 @@ def do_hook(options):
             cwd = facts.get("cwd") or None
     except Exception:
         cwd = None
-    for root in repositories_to_split(cwd or options.repo or os.getcwd()):
-        config = common.load_config(root)
-        if not settings(config).get("enabled"):
-            continue
-        for path, lines, chars, why in oversized(root, config):
-            if load_state(root, path) is not None or waiting_reason(root, config, path):
-                continue
-            if claim(root, path):
-                start_worker(root, path, lines, chars, why)
+    try:
+        with common.budget(HOOK_BUDGET_SECONDS):
+            for root in repositories_to_split(cwd or options.repo or os.getcwd()):
+                config = common.load_config(root)
+                if not settings(config).get("enabled"):
+                    continue
+                _, facts = budget.measure(root, config, committed_listing(root))
+                for path, lines, chars, why in oversized(root, config, facts):
+                    if load_state(root, path) is not None or waiting_reason(root, config, path):
+                        continue
+                    common.check_time()
+                    if claim(root, path):
+                        start_worker(root, path, lines, chars, why)
+    except common.OutOfTime:
+        pass                                # the next reply looks again
     return 0
 
 

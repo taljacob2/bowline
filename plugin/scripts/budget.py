@@ -56,19 +56,43 @@ def area_of(glob):
     return None
 
 
-def measure(root, config):
-    """Measures the instruction files and returns (findings, facts) where facts hold the sizes for the doctor."""
-    limits = config["limits"]
-    outside = outside_pattern(config)
+def instruction_folders(root, config):
+    """The rules folder and the skills folders of a repository or a folder, by their paths from its top."""
     rules_dir = config.get("rulesDir", ".claude/rules").replace("\\", "/")
     skills_dirs = config.get("skillsDir", ".claude/skills")
     if isinstance(skills_dirs, str):
         skills_dirs = [skills_dirs]
     if os.path.isdir(os.path.join(root, ".claude-plugin")) or os.path.isdir(os.path.join(root, "skills")):
         skills_dirs = list(skills_dirs) + ["skills"]       # a plugin repository's own skills count too
+    return rules_dir, [folder.replace("\\", "/") for folder in skills_dirs]
+
+
+def own_listing(root, config):
+    """For a hook in a folder of repositories that is not a git repository itself: its root CLAUDE.md files and the
+    files under its rules and skills folders, without a walk of the rest of the folder. A session started in the folder
+    loads these at its start. A CLAUDE.md deeper in the folder's own subfolders is left to the doctor's report: the
+    first user's folder held 13,636 subfolders outside its repositories, and walking them took six minutes on a USB
+    hard disk, so its hooks after a reply and at a session's start never once finished within their 20 seconds."""
+    rules_dir, skills_dirs = instruction_folders(root, config)
+    files = [path for path in common.ROOT_CLAUDE_MD if os.path.isfile(os.path.join(root, path))]
+    for folder in [rules_dir] + skills_dirs:
+        top = os.path.join(root, *folder.strip("/").split("/"))
+        if os.path.isdir(top):
+            files += [folder.strip("/") + "/" + path for path in common.walk_files(top, ".")]
+    return sorted(set(files))
+
+
+def measure(root, config, files=None):
+    """Measures the instruction files and returns (findings, facts) where facts hold the sizes for the doctor, and the
+    listing it measured as facts["files"], for the next caller in the same run. files is a listing to measure instead
+    of every file of the repository or the folder (common.listed_files)."""
+    limits = config["limits"]
+    outside = outside_pattern(config)
+    rules_dir, skills_dirs = instruction_folders(root, config)
     findings = []
-    facts = {"claudeMd": [], "rules": [], "areas": {}, "unscoped": 0, "skills": []}
-    files = common.listed_files(root)        # one listing for every pattern below: one git call per repository
+    if files is None:
+        files = common.listed_files(root)    # one listing for every pattern below: one git call per repository
+    facts = {"claudeMd": [], "rules": [], "areas": {}, "unscoped": 0, "skills": [], "files": files}
 
     for path in common.matching(files, "*CLAUDE.md"):
         if os.path.basename(path) != "CLAUDE.md":

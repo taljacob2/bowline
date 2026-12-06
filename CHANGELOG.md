@@ -4,6 +4,26 @@ Every version names the date its facts were last checked against the Claude Code
 bowline measures against are Claude Code's, not bowline's. When a limit moves, `plugin/defaults.json` and
 `plugin/docs/facts.md` change together and the entry here says which.
 
+## Unreleased
+
+- **The hooks after a reply, at a session's start and before an edit fit their limits.** Claude Code cancelled them
+  158 times between 2026-11-20 and 2026-12-06 on the first user's machine, whose repositories are on a USB hard disk,
+  and dropped everything they said. Each now has a budget of its own, about half its limit: 10 seconds for the
+  doctor's and autosplit's hooks, which have 20, and 7 for the check before an edit, which has 15. Once it is spent,
+  a git command still running is stopped and the hook leaves its work for its next run: after a reply nothing is
+  said and the next reply measures again, before an edit the next edit of the file says it, and at a session's start
+  the lines about other sessions, about decisions and about links come first, and the findings, when the budget
+  ends them, come after the first reply. Four other changes:
+  - The doctor lists a repository's files once per run, not twice; that listing walks the whole working tree, and
+    the two took 12 of 16.5 seconds in a large repository on a cold disk.
+  - In a folder of repositories that is not a git repository, the hooks measure the folder by what a session started
+    there loads: its root CLAUDE.md, rules and skills. They walked every subfolder, six minutes on a folder of 13,636,
+    and never finished. `/bowline:doctor` still walks it all.
+  - Autosplit's hook reads the committed CLAUDE.md files from git's index, without walking the working tree.
+  - The check before an edit does not wait for a measuring of the worktrees that took longer than its two seconds
+    last time, and starts none while the record is younger than four times that measuring's length. One such
+    measuring, of 27 worktrees, held the disk for 2 minutes 48 seconds.
+
 ## 0.22.2 (2026-12-06)
 
 A fix for a session that Claude Desktop clears, which 0.22.0 meant to keep whole and did not. No Claude Code limit

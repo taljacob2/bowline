@@ -186,8 +186,11 @@ def git(folder, *args):
         # --no-optional-locks: a look into another session's worktree must not refresh its index, which would take
         # the lock that session's own git command needs at that moment.
         result = subprocess.run(["git", "--no-optional-locks", "-c", "core.quotepath=false", "-C", folder, *args], stdout=subprocess.PIPE,
-                                stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=120)
-    except (OSError, subprocess.TimeoutExpired):
+                                stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=common.timeout_for(120))
+    except subprocess.TimeoutExpired:
+        common.timed_out()                  # a hook's budget, spent: OutOfTime, never a silence taken for an answer
+        return 1, ""
+    except OSError:
         return 1, ""
     return result.returncode, result.stdout.decode("utf-8", "replace")
 
@@ -914,6 +917,7 @@ def others_active(start, config, transcript=None, now=None):
 
     places = []
     for tree in [tree for tree in trees if tree is not here] + [here]:          # this session's own folder last
+        common.check_time()
         if tree.get("broken"):
             continue
         recent = [(path, stamp) for path, stamp in transcripts(tree["path"]) if now - stamp <= minutes * 60]
@@ -2106,7 +2110,7 @@ def stale_stamps(tree_path, config):
     """The stamps that name a commit this branch does not hold, as (file, commit, how to remake it). A stamp is a file
     a build writes with the commit it was built from; a rebase gives every commit a new name, so the old name points at
     nothing. A stamp that is not there yet, or names no commit, is nobody's finding."""
-    found = []
+    found, held = [], {}
     for entry in settings(config).get("stamps") or []:
         if not isinstance(entry, dict) or not entry.get("file"):
             continue
@@ -2114,8 +2118,10 @@ def stale_stamps(tree_path, config):
         if not match:
             continue
         commit = match.group(0)
-        if (git(tree_path, "cat-file", "-e", commit + "^{commit}")[0] != 0
-                or git(tree_path, "merge-base", "--is-ancestor", commit, "HEAD")[0] != 0):
+        if commit not in held:              # git asked once per commit: a build often stamps several files with one
+            held[commit] = (git(tree_path, "cat-file", "-e", commit + "^{commit}")[0] == 0
+                            and git(tree_path, "merge-base", "--is-ancestor", commit, "HEAD")[0] == 0)
+        if not held[commit]:
             found.append((entry["file"], commit, entry.get("remake") or ""))
     return found
 
@@ -2609,9 +2615,12 @@ def survey_path(root):
 def survey(place):
     """Measures every worktree, eight at a time, and keeps the result in the repository's git folder for whoever must
     answer at once. The record is what cached_survey returns."""
+    began = time.monotonic()
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
         trees = list(pool.map(lambda tree: survey_tree(tree, place.base), place.trees))
-    record = {"at": time.time(), "base": place.base, "trees": trees}
+    # "took" is how long the measuring took, which tells the check before an edit whether waiting for the next one is
+    # worth it, and how long to leave the disk alone before it starts another (crew_edit.measured).
+    record = {"at": time.time(), "took": round(time.monotonic() - began, 1), "base": place.base, "trees": trees}
     try:
         write_json(survey_path(place.root), record)
     except OSError:
@@ -2621,7 +2630,7 @@ def survey(place):
 
 def cached_survey(root):
     """What the last look or `crew refresh` measured, without starting git, or None when nothing was measured yet:
-    {"at": seconds since 1970, "base": the pushed branch or None, "trees": [{"path", "name", "branch", "main", "head":
+    {"at": seconds since 1970, "took": the seconds the measuring took, "base": the pushed branch or None, "trees": [{"path", "name", "branch", "main", "head":
     the commit the worktree is at, "ahead", "behind", "notOnBase": how many of the commits ahead hold a change the
     pushed branch does not (git cherry), "broken": its folder has no .git file and nothing was measured, "uncommitted":
     how many files hold a change not committed, "untracked": how many of those git does not track yet, "untrackedAt":
@@ -3015,6 +3024,7 @@ def links_out(tree_path, depth=None):
     whole worktree."""
     found, todo, top = [], [(tree_path, 1)], same(tree_path)
     while todo:
+        common.check_time()                 # a hook's budget ends the walk between two folders
         folder, level = todo.pop()
         try:
             entries = list(os.scandir(folder))

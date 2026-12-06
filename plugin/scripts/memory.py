@@ -51,8 +51,13 @@ SESSION_LINE = "Session: "
 
 
 def git(folder, *args, capture=False):
-    result = subprocess.run(["git", "-C", folder, *args], stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
-                            stderr=subprocess.PIPE if capture else subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=60)
+    try:
+        result = subprocess.run(["git", "-C", folder, *args], stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
+                                stderr=subprocess.PIPE if capture else subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+                                timeout=common.timeout_for(60))
+    except subprocess.TimeoutExpired:
+        common.timed_out()                  # the doctor's hooks read the backup's state within their budget
+        raise
     return (result.returncode, result.stdout.decode("utf-8", "replace") if capture else "")
 
 
