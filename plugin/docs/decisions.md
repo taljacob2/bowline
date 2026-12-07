@@ -2175,7 +2175,8 @@ about: an old answer shown as today's, and none at all the first time.
 **Who chose.** The session that started this one gave the task and asked for the measurements first. The session that
 did it chose two at a time, the second try alone, the words for a worktree git gave no answer about, and to run the
 `normal` mode two at a time, so that it differs from the run before it by that mode alone; the person has not ruled on
-them.
+them. Asked with the measurements, the tests and the checks whether to push the round to main, not as a release, the
+person answered "yes, push it to main" (2026-12-07).
 
 **What was checked.** Three tests on scratch repositories, `tests/test_crew_survey.py`: the measuring keeps exactly
 two worktrees going at a time; a worktree whose `git status` gave no answer the first time is measured again after
