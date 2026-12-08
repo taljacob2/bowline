@@ -82,7 +82,9 @@ class HookTimesTests(ScratchRepo):
                 with self.assertRaises(common.OutOfTime):
                     common.check_time()
             with common.part("listing"):
-                time.sleep(0.06)
+                # Well past the record's 0.05 seconds: on Windows the monotonic clock ticks every 15.6 ms, so a sleep
+                # of 0.06 could measure 0.047 and the part was left out of the line (CI, 2026-12-08).
+                time.sleep(0.1)
             line = hooktimes.line_for(["doctor", "--watch"], 0)
         self.assertTrue(line["cut"])
         self.assertGreaterEqual(line["parts"]["listing"], 0.05)
