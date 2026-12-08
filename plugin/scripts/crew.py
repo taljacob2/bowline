@@ -519,8 +519,8 @@ def app_stamp(value):
 
 def blocked_summary(record):
     """What the app's summary of a session's last turn says the person must do, when it says the session is blocked on
-    the person (postTurnSummary, status_category "blocked", needs_action), as words; None when it says otherwise, when it
-    is the summary of an earlier turn than the last (postTurnSummaryFor), or when the record has no summary."""
+    the person (postTurnSummary, status_category "blocked", needs_action), as words; None when it says otherwise, when
+    it is the summary of an earlier turn than the last (postTurnSummaryFor), or when the record has no summary."""
     summary = record.get("postTurnSummary")
     if not isinstance(summary, dict) or summary.get("status_category") != "blocked":
         return None
@@ -727,6 +727,45 @@ def gone_sessions(trees, desktop):
             found.append({"name": record["title"], "desktop": record["desktop"],
                           "folder": os.path.relpath(folder, main).replace("\\", "/")})
     return found
+
+
+def repeated_summaries(items, gone):
+    """The app's summaries that more than one session ends with in the same words (crew_waits, kind "summary"), as
+    [{"words", "sessions": [{"name", "where"}]}], the most sessions first: where is the worktree, or the folder of a
+    session whose worktree is gone. Words count as the same when they differ only in case, in spaces or in a final
+    period; the words given are the spelling most of those sessions use, without its final period. On 2026-12-08 four
+    sessions of the first user's repository ended with "waiting on you: #94, #85 and #95 v2.", one matter that the look
+    said four times; each such wait is now marked with how many other sessions say it ("repeated"), so that its worktree
+    points to the one line under ACROSS THE WORKTREES that says the words."""
+    said = {}
+    places = [(item["display"], session) for item in items for session in item["sessions"]]
+    places += [(session["folder"], session) for session in gone]
+    for where, session in places:
+        for wait in session.get("waits") or []:
+            if wait["kind"] == "summary" and wait.get("summary"):
+                key = " ".join(wait["summary"].lower().split()).rstrip(".")
+                said.setdefault(key, []).append((where, session, wait))
+    found = []
+    for key, saying in said.items():
+        if len(saying) < 2:
+            continue
+        spellings = {}
+        for _, _, wait in saying:
+            wait["repeated"] = len(saying) - 1
+            spelled = " ".join(wait["summary"].split()).rstrip(".")
+            spellings[spelled] = spellings.get(spelled, 0) + 1
+        found.append({"words": min(spellings, key=lambda spelled: (-spellings[spelled], spelled)),
+                      "sessions": [{"name": session.get("name"), "where": where} for where, session, _ in saying]})
+    found.sort(key=lambda entry: (-len(entry["sessions"]), entry["words"]))
+    return found
+
+
+def wait_words(wait):
+    """A wait's words under its session: a summary that other sessions say too points to the line that says it once."""
+    if wait.get("repeated"):
+        return ("Claude Desktop's summary of its last turn says it is blocked on you, in the same words as "
+                + common.count(wait["repeated"], "other session", "other sessions") + " (under ACROSS THE WORKTREES)")
+    return wait["words"]
 
 
 # Claude Code processes that no listed session owns.
@@ -988,6 +1027,86 @@ def places_words(places):
         where = f"in your own folder, {place['name']}" if place["own"] else f"in {place['name']}"
         parts.append(where + (", " + ", ".join(quoted(name) for name in place["sessions"]) if place["sessions"] else ""))
     return sum(max(1, len(place["sessions"])) for place in places), "; ".join(parts)
+
+
+# What waits for the person, at a session's start. The look and prune say which sessions wait for the person
+# (crew_waits); a session that starts was not told, and could archive one or remove its worktree before anyone looked.
+# So the line at a session's start names them, from what a hook may read at once: Claude Desktop's records and its
+# unread marks, the questions the hook after a reply recorded, what the last look listed of Claude Code's sessions, and
+# each transcript, read only while WAITING_READ_SECONDS last unless the last look kept what it says.
+WAITING_READ_SECONDS = 3
+WAITING_SHOWN = 5
+# The reasons in the words of a line Claude reads, not the person.
+WAITING_WORDS = {"asks": "it asks the person a question", "failed": "its last turn failed",
+                 "dialog": "it asked in Claude Code's dialog and got no answer",
+                 "question": "its last message asks the person a question",
+                 "needs-input": "Claude Desktop marks it as needing the person's answer",
+                 "proposal": "it proposed a session the person has not started",
+                 "unread": "unread in Claude Desktop's sidebar",
+                 "summary": "Claude Desktop's summary of its last turn says it is blocked on the person"}
+
+
+class _Place:
+    def __init__(self, root, config):
+        self.root, self.config = root, config
+
+
+def waiting_now(start, config, own=None, now=None, read_seconds=WAITING_READ_SECONDS):
+    """The sessions of the repository that wait for the person, as [{"name", "where", "why": [kinds]}]: each session
+    the look would list that is not at work, or one in Claude Desktop's sidebar whose worktree is gone, with what
+    crew_waits finds and a question the hook after a reply recorded ("asks"). own is this session's id, which is left
+    out. For the line at a session's start: claude is never started, what the last look listed stands for it, and
+    without a look in the last day each session in Claude Desktop's sidebar counts as not at work, as the app's own
+    marks do; a session the app does not know is then not seen."""
+    root = common.repo_root(start)
+    if not root:
+        return []
+    now = time.time() if now is None else now
+    trees = worktrees(root)
+    desktop = desktop_sessions(config)
+    by_tree = sessions_by_tree(trees, cached_sessions(root) or [], now=now, desktop=desktop)
+    asks = load_asks(root)
+    waiting = Waiting(_Place(root, config), desktop, now, deadline=time.monotonic() + read_seconds)
+    found = []
+    try:
+        for tree in trees:
+            if tree.get("broken"):
+                continue
+            for session in by_tree.get(same(tree["path"]), []):
+                common.check_time()
+                if own and session["id"] == own:
+                    continue
+                asked = any(question.get("session") and question["session"] == session["id"] for question in asks)
+                session["asks"] = asked or None
+                why = (["asks"] if asked else []) + [wait["kind"] for wait in waiting.of(session)]
+                if why:
+                    found.append({"name": session["name"], "where": tree["name"], "why": why})
+        for session in gone_sessions(trees, desktop):
+            common.check_time()
+            why = [wait["kind"] for wait in waiting.of({"status": "offline", "desktop": session["desktop"], "id": None,
+                                                        "cwd": None})]
+            if why:
+                found.append({"name": session["name"], "where": session["folder"], "why": why, "gone": True})
+    finally:
+        waiting.keep()
+    return found
+
+
+def waiting_line(start, config, own=None, now=None):
+    """The line at a session's start that names the sessions waiting for the person (waiting_now), or None."""
+    found = waiting_now(start, config, own=own, now=now)
+    if not found:
+        return None
+    parts = []
+    for entry in found[:WAITING_SHOWN]:
+        name = quoted(entry["name"]) if entry["name"] else "a session with no title"
+        where = f"whose worktree {entry['where']} is gone" if entry.get("gone") else f"in {entry['where']}"
+        parts.append(f"{name} {where} ({', '.join(WAITING_WORDS.get(kind, kind) for kind in entry['why'])})")
+    more = f"; and {len(found) - WAITING_SHOWN} more" if len(found) > WAITING_SHOWN else ""
+    return (f"bowline: {common.count(len(found), 'session of this repository waits', 'sessions of this repository wait')}"
+            f" for the person, though git may show nothing open in them: {'; '.join(parts)}{more}. Tell the person when "
+            "it fits, and never archive such a session or remove its worktree before the person has taken it up; "
+            "`bowline crew` says why each one waits, and `bowline crew prune` keeps their worktrees.")
 
 
 # The processes and the ports.
@@ -3462,16 +3581,16 @@ def standing(item, minutes, now):
     """The group a worktree goes in and why, as (group, reason). The first that fits: a session asks the person a
     question, waits in its own window for an answer or a permission, is blocked, or has a state the look does not know
     (waits); a session that is not at work, offline ones too, waits for the person by what crew_waits finds: Claude
-    Desktop marks it unread, needing an answer or failed, its last message asks a question, it proposed a session
-    nobody started, or the app's summary of its last turn says it is blocked on the person (waits, "attention"); a session is busy, or a heavy check runs (work); a session's state is not
-    known but its transcript was written lately (work); a session's own command runs, though Claude Code calls the
-    session idle because its turn has ended (work); its sessions are idle and it holds files not committed or commits
-    not on the pushed branch, or git gave no answer about what it holds (waits); its sessions are idle and it holds
-    nothing (idle); no session, but a sign of work lately, as from a session that works here by path (work); nothing
-    (quiet). An offline session neither asks in its window, works nor is blocked, since no process of it runs; it
-    counts as a session that is not at work, and waits for the person only by what crew_waits finds. Untracked files
-    that none of has been written for crew.oldUntrackedHours, such as a tool's old cache, are not work that waits for
-    the person: they are shown with their age, and the worktree is idle."""
+    Desktop marks it unread, needing an answer or failed, its last message asks a question, it proposed a session nobody
+    started, or the app's summary of its last turn says it is blocked on the person (waits, "attention"); a session is
+    busy, or a heavy check runs (work); a session's state is not known but its transcript was written lately (work); a
+    session's own command runs, though Claude Code calls the session idle because its turn has ended (work); its
+    sessions are idle and it holds files not committed or commits not on the pushed branch, or git gave no answer about
+    what it holds (waits); its sessions are idle and it holds nothing (idle); no session, but a sign of work lately, as
+    from a session that works here by path (work); nothing (quiet). An offline session neither asks in its window, works
+    nor is blocked, since no process of it runs; it counts as a session that is not at work, and waits for the person
+    only by what crew_waits finds. Untracked files that none of has been written for crew.oldUntrackedHours, such as a
+    tool's old cache, are not work that waits for the person: they are shown with their age, and the worktree is idle."""
     if item["broken"]:
         return "broken", "broken"
     sessions = item["sessions"]
@@ -3535,8 +3654,10 @@ class Waiting:
     repository's git folder by each file's size and time of writing. A session at work, or one whose state is not
     known, is not asked: while a session works the app shows no mark, and what it last asked has been answered."""
 
-    def __init__(self, place, desktop, now):
+    def __init__(self, place, desktop, now, deadline=None):
         self.root, self.now = place.root, now
+        self.deadline = deadline        # time.monotonic() past which a transcript is read only when it is kept
+        self.projects = None            # Claude Code's project folders, listed when a transcript is not in its own
         crew = settings(place.config)
         self.records = {record["desktop"]: record for record in desktop}
         self.taken = {record["spawnedTask"] for record in desktop if record.get("spawnedTask")}
@@ -3547,13 +3668,28 @@ class Waiting:
         self.used = {}
 
     def transcript(self, session, record):
-        """The session's transcript in Claude Code's project folder for its folder, by its present id first."""
+        """The session's transcript in Claude Code's project folder for its folder, by its present id first; else in
+        any other project folder, by the same ids. A session keeps its transcript in the project folder of the folder it
+        started in, so one whose folder changed afterwards, or that was started in another folder, has it there. On
+        2026-12-08 none of the 62 sessions in Claude Desktop's sidebar did, so the other folders are listed only when a
+        transcript is missing from its own."""
         folder = session.get("cwd") or (record or {}).get("cwd")
-        ids = [session.get("id")] + ([record.get("current")] + record["cli"] if record else [])
+        ids = [sid for sid in [session.get("id")] + ([record.get("current")] + record["cli"] if record else []) if sid]
         for sid in ids:
-            path = os.path.join(common.project_folder(folder), sid + ".jsonl") if folder and sid else None
+            path = os.path.join(common.project_folder(folder), sid + ".jsonl") if folder else None
             if path and os.path.isfile(path):
                 return path
+        if self.projects is None:
+            top = os.path.dirname(common.project_folder(self.root))
+            try:
+                self.projects = [os.path.join(top, name) for name in sorted(os.listdir(top))]
+            except OSError:
+                self.projects = []
+        for sid in ids:
+            for project in self.projects:
+                path = os.path.join(project, sid + ".jsonl")
+                if os.path.isfile(path):
+                    return path
         return None
 
     def of(self, session):
@@ -3562,6 +3698,9 @@ class Waiting:
         record = self.records.get(session.get("desktop") or "")
         facts = None
         path = self.transcript(session, record) if self.read else None
+        if path and self.deadline is not None and time.monotonic() >= self.deadline \
+                and not crew_waits.kept_facts(path, self.cache):
+            path = None                 # out of time: the app's marks still count, the transcript waits for a look
         if path:
             facts = crew_waits.transcript_facts(path, question_in, self.cache)
             if path in self.cache:
@@ -3685,6 +3824,7 @@ def gather(place, record, rows, snapshot, ports, claims, dropped, spoken, asks, 
     for session in gone:
         session["waits"] = waiting.of({"status": "offline", "desktop": session["desktop"], "id": None, "cwd": None})
     waiting.keep()
+    repeated = repeated_summaries(items, gone)
     order = {"asks": 0, "waiting": 1, "blocked": 1, "attention": 2, "status": 2}
     items.sort(key=lambda item: (GROUPS.index(item["group"]), order.get(item["reason"], 3), -newest(item)))
     by_name = {tree["name"]: names[same(tree["path"])] for tree in place.trees}
@@ -3741,6 +3881,7 @@ def gather(place, record, rows, snapshot, ports, claims, dropped, spoken, asks, 
                    "at": entry.get("at"), "small": bool(entry.get("small"))} for most, entry in peaks[:3]],
         "unreachable": list(place.unreachable),
         "gone": gone,
+        "repeated": repeated,
         "strays": strays,
         "dropped": [{"key": claim["key"], "holder": holder_name(claim, place.trees), "reason": reason} for claim, reason in dropped],
     }
@@ -3907,7 +4048,7 @@ def block(item, model, verbose=False):
             out += lines_of(f"asks, {ago(asked['at'], now) if asked.get('at') else 'lately'}: {quoted(asked['words'])}",
                             "        ", "          ")
         for wait in session.get("waits") or []:
-            out += lines_of("waits for you: " + wait["words"], "        ", "          ")
+            out += lines_of("waits for you: " + wait_words(wait), "        ", "          ")
         if session.get("said"):
             out += said_lines(session["said"], now, "        ")
     for asked in item["asks"]:
@@ -4120,6 +4261,12 @@ def render(model, verbose=False, links=False):
             out += lines_of(link_warning(item, "it"), "  ", "      ")
         out.append("")
     out.append("ACROSS THE WORKTREES")
+    for entry in model.get("repeated") or []:
+        # One matter that several sessions end with: said once here, and each of them points here.
+        out += lines_of(f"Claude Desktop's summary of the last turn of {len(entry['sessions'])} sessions says, in the same "
+                        f"words, that each is blocked on you: {quoted(entry['words'])}. The sessions: "
+                        + "; ".join((quoted(s["name"]) if s["name"] else "a session with no title") + " in " + s["where"]
+                                    for s in entry["sessions"]) + ".")
     if model["overlaps"]:
         out.append("  Changed differently in more than one worktree, so a rebase will meet both changes:")
         for overlap in model["overlaps"] if verbose else model["overlaps"][:20]:
@@ -4158,7 +4305,7 @@ def render(model, verbose=False, links=False):
                            if done else "."))
         for session in open_:
             # Its folder is gone, but its work is not finished: archiving it would lose what it waits on.
-            out += lines_of(f"{session_name(session)} waits for you: " + ", and ".join(w["words"] for w in session["waits"])
+            out += lines_of(f"{session_name(session)} waits for you: " + ", and ".join(wait_words(w) for w in session["waits"])
                             + ". Take it up first, in a session that has the work, and archive it only after.", "      ",
                             "        ")
     for turn in model["turns"]:

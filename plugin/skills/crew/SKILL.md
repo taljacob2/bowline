@@ -81,7 +81,15 @@ gives the same as data.
   ..., until ...", "waits for you: Claude Desktop's summary of its last turn says it is blocked on you: ..."). Tell
   the person, with the session linked, and never offer to archive it: archiving says its work is finished. The
   unread mark comes from the app's Local Storage, the marks and the summary from its record of the session, the rest
-  from the transcript; `crew.waitsFromTranscripts: false` reads no transcript.
+  from the transcript; `crew.waitsFromTranscripts: false` reads no transcript. When several sessions end with the
+  same summary, the look says it once, under ACROSS THE WORKTREES, with the sessions that say it, and each session's
+  line points there: it may be one matter for all of them.
+- **The line at a session's start about sessions that wait.** "bowline: N sessions of this repository wait for the
+  person ..." names, at a session's start, the sessions the look would put under WAITS FOR YOU for what crew_waits
+  finds or for a question the hook after a reply recorded, with why, five at most. It comes from what a hook can
+  read at once: the app's records and marks, the last look's list of sessions, and the transcripts the last look
+  kept. Tell the person when it fits, and never archive such a session or remove its worktree; run `bowline crew`
+  for the whole picture.
 - **A session whose worktree is gone** is one in the sidebar, not archived, whose worktree was removed or is being
   removed. The look lists it under ACROSS THE WORKTREES; tell the person to archive it.
 - **A session left out of Claude Code's list.** `claude agents` leaves out some sessions whose process runs, such as

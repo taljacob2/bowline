@@ -342,6 +342,24 @@ class WaitsOfTests(unittest.TestCase):
         self.assertIsNone(crew.blocked_summary({}))
 
 
+    def test_words_count_as_the_same_up_to_case_spaces_and_a_final_period(self):
+        def session(name, words):
+            return {"name": name, "waits": [{"kind": "summary", "summary": words, "words": "..."}]}
+        items = [{"display": "one", "sessions": [session("a", "Waiting on you: #94."), session("b", "waiting on you: #94")]},
+                 {"display": "two", "sessions": [session("c", "waiting  on you: #94"), session("d", "waiting on you: #93")]}]
+        gone = [dict(session("e", "WAITING ON YOU: #94"), folder=".claude/worktrees/removed")]
+        found = crew.repeated_summaries(items, gone)
+        # The spelling most of them use, without its final period; a different matter stays apart.
+        self.assertEqual(found, [{"words": "waiting on you: #94", "sessions": [
+            {"name": "a", "where": "one"}, {"name": "b", "where": "one"}, {"name": "c", "where": "two"},
+            {"name": "e", "where": ".claude/worktrees/removed"}]}])
+        self.assertEqual([wait.get("repeated") for item in items for s in item["sessions"] for wait in s["waits"]],
+                         [3, 3, 3, None])
+        self.assertEqual(crew.wait_words(items[0]["sessions"][0]["waits"][0]),
+                         "Claude Desktop's summary of its last turn says it is blocked on you, in the same words as 3 other "
+                         "sessions (under ACROSS THE WORKTREES)")
+        self.assertEqual(crew.wait_words(items[1]["sessions"][1]["waits"][0]), "...")
+
 class BackwardsOs:
     """The os module as crew sees it, except that a walk lists each folder's entries in reverse, as a disk may. Only
     crew's name for os is replaced: Python 3.8's os.walk calls itself through os.walk for each folder below."""
@@ -516,6 +534,80 @@ class LookTests(ScratchRepo):
         # A summary of an earlier turn than the last says nothing.
         self.record(PARKED, "cli-parked", TITLE, self.other, **dict(blocked, lastAssistantUuid="u-3"))
         self.assertEqual(self.model()["other"]["group"], "idle")
+
+    def test_a_transcript_kept_in_another_folders_project_folder_is_read(self):
+        # The session works in "other", but its transcript lies in the project folder of the folder it started in.
+        self.record(PARKED, "cli-parked", TITLE, self.other)
+        self.session_transcript("cli-parked", proposal("toolu_1", PROPOSED, TASK, self.made)
+                                + [said("I proposed a session for it.", self.made + 60)], folder=self.main)
+        other = self.model()["other"]
+        self.assertEqual([wait["kind"] for wait in other["sessions"][0]["waits"]], ["proposal"])
+        # Nowhere at all: the app's marks still count, and nothing else is said.
+        os.remove(os.path.join(common.project_folder(self.main), "cli-parked.jsonl"))
+        self.assertEqual(self.model()["other"]["group"], "idle")
+
+    def test_a_sessions_start_names_the_sessions_that_wait(self):
+        self.proposing()
+        config = common.load_config(self.repo)
+        line = crew.waiting_line(self.repo, config)
+        self.assertEqual(line, f'bowline: 1 session of this repository waits for the person, though git may show nothing '
+                               f'open in them: "{TITLE}" in .claude/worktrees/other (it proposed a session the person has '
+                               "not started). Tell the person when it fits, and never archive such a session or remove its "
+                               "worktree before the person has taken it up; `bowline crew` says why each one waits, and "
+                               "`bowline crew prune` keeps their worktrees.")
+        self.assertIsNone(crew.waiting_line(self.repo, config, own="cli-parked"))       # the session that starts
+        # Through the hook at a session's start, before the line about other sessions.
+        result = subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, "bowline.py"), "doctor", "--brief"],
+                                input=json.dumps({"session_id": "cli-new", "hook_event_name": "SessionStart",
+                                                  "source": "startup"}),
+                                cwd=self.repo, capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(line, result.stdout)
+        # A question the hook after a reply recorded, and the app's unread mark, without the transcript: past its time,
+        # the start reads no transcript the last look did not keep.
+        os.remove(crew.transcripts_path(self.repo))
+        self.assertEqual(crew.waiting_now(self.repo, config, read_seconds=0), [])
+        leveldb = crew_waits.storage_folder(self.desktop)
+        os.makedirs(leveldb)
+        log_file(os.path.join(leveldb, "000003.log"), 5, [(storage_key("epitaxy-unread-v1"), unread_value([PARKED]))])
+        write(crew.asks_path(self.repo), json.dumps({"asks": [{"worktree": self.other, "session": "cli-parked",
+                                                              "words": "Push it?", "seconds": self.now, "by": "reply"}]}))
+        self.assertEqual(crew.waiting_now(self.repo, config, read_seconds=0),
+                         [{"name": TITLE, "where": ".claude/worktrees/other", "why": ["asks", "unread"]}])
+
+    def test_a_summary_that_several_sessions_share_is_said_once(self):
+        # On 2026-12-08 four sessions ended with the same summary; the look said it under each of their worktrees.
+        def blocked(words):
+            return {"postTurnSummary": {"status_category": "blocked", "needs_action": words},
+                    "postTurnSummaryFor": "u-2", "lastAssistantUuid": "u-2"}
+        self.record(PARKED, "cli-parked", TITLE, self.other, **blocked("waiting on you: #94, #85 and #95 v2."))
+        self.record(OTHER, "cli-done", "#129: the status-tick tests", self.main, **blocked("waiting on you:  #94, #85 and #95 v2."))
+        code, out, err = self.crew("--json")
+        self.assertEqual(code, 0, out + err)
+        model = json.loads(out)
+        self.assertEqual([(entry["words"], sorted(s["name"] for s in entry["sessions"])) for entry in model["repeated"]],
+                         [("waiting on you: #94, #85 and #95 v2", sorted([TITLE, "#129: the status-tick tests"]))])
+        code, out, err = self.crew()
+        self.assertEqual(code, 0, out + err)
+        text = flat(out)
+        self.assertEqual(text.count("#95 v2"), 1, out)
+        self.assertIn('ACROSS THE WORKTREES Claude Desktop\'s summary of the last turn of 2 sessions says, in the same words, '
+                      'that each is blocked on you: "waiting on you: #94, #85 and #95 v2". The sessions: ', text)
+        self.assertIn(f'"{TITLE}" in other', text)
+        self.assertEqual(text.count("waits for you: Claude Desktop's summary of its last turn says it is blocked on you, "
+                                    "in the same words as 1 other session (under ACROSS THE WORKTREES)"), 2)
+        assert_lines_fit(self, out)
+        # Each worktree stays under WAITS FOR YOU, and prune gives each its reason whole.
+        self.assertEqual(self.model()["other"]["group"], "waits")
+        text = flat(self.crew("prune")[1])
+        self.assertIn(f'other: its session "{TITLE}" waits for you: Claude Desktop\'s summary of its last turn says it is '
+                      'blocked on you: "waiting on you: #94, #85 and #95 v2."', text)
+        # Other words are said under the session, as before.
+        self.record(OTHER, "cli-done", "#129: the status-tick tests", self.main, **blocked("waiting for you: #93 and #94"))
+        code, out, err = self.crew()
+        self.assertEqual(flat(out).count("#95 v2"), 1)
+        self.assertNotIn("in the same words", flat(out))
+        self.assertEqual(json.loads(self.crew("--json")[1])["repeated"], [])
 
     def test_the_apps_records_are_read_in_one_order_on_every_system(self):
         # Windows lists a folder sorted by name; macOS and Linux in the order the disk keeps, which once put two

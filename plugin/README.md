@@ -30,7 +30,8 @@ memory index or one of its notes crosses a limit, you get one reminder in the do
 message. A repository that turns `autosplit` on in `.claude/bowline.json` gets one more: when a `CLAUDE.md` outgrows
 the limits, the hook after a reply starts a worker that prepares its split in the background, on a branch of its own,
 for you to review and merge. Every session's start in a repository also gets one line about working beside other
-sessions, which names the ones at work, and a line, before everything else, for each worktree that holds a link to a
+sessions, which names the ones at work, one that names the sessions that wait for you, and a line, before
+everything else, for each worktree that holds a link to a
 folder outside it, such as a `node_modules` junction to another checkout's, with the command that takes the link away
 alone, because a removal of the worktree can delete what the link points to; a running session is told before a prompt when another one appears;
 and after a `git rebase`, `git pull`, `git push` or `git commit` that Claude issues, Claude is told when a roadmap

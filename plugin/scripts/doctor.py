@@ -672,21 +672,28 @@ CUT_SHORT = ("bowline did not finish measuring {whose} within the time a session
 
 def do_brief(options):
     """The SessionStart hook (--brief), within START_BUDGET_SECONDS of its own. What is about this session's start is
-    worked out first: the line about other sessions, the sentence about decisions and the links inside the worktrees,
-    which a removal could delete through. The survey of the instructions and the memory comes last; when the budget
+    worked out first: the line about other sessions, the one about the sessions that wait for the person
+    (crew.waiting_line), the sentence about decisions and the links inside the worktrees, which a removal could
+    delete through. The survey of the instructions and the memory comes last; when the budget
     runs out during it, its findings are left out, the record keeps nothing as told, and the watch after the first
     reply says them to the person."""
     workspace, roots = common.roots_for(options.repo)
     if not roots:
         return 0
     path = watch_file(workspace, roots)
-    line, names, sentence, links = None, [], None, []
+    line, names, sentence, links, waiting = None, [], None, [], None
     if not workspace:
         try:
             with common.part("others"):
                 line, names = others_line(roots[0])
         except (Exception, common.OutOfTime):  # noqa: BLE001 - a hook must never fail a session's start
             line, names = None, []
+        try:
+            with common.part("waiting"):
+                waiting = crew.waiting_line(roots[0], common.load_config(roots[0]),
+                                            own=str(hook_facts().get("session_id") or "") or None)
+        except (Exception, common.OutOfTime):  # noqa: BLE001
+            waiting = None
         try:
             sentence = decisions.start_line(roots[0], common.load_config(roots[0]))
         except (Exception, common.OutOfTime):  # noqa: BLE001
@@ -732,6 +739,10 @@ def do_brief(options):
     # Before the line about other sessions, which is long and speaks of what may never happen in this session.
     if sentence:
         print(sentence)
+    # What waits for the person comes before what other sessions may do: it is open now, and the next step of this
+    # session, such as a prune, could lose it.
+    if waiting:
+        print(waiting)
     if line:
         print(line)
     return 0

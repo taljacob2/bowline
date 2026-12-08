@@ -4,6 +4,24 @@ Every version names the date its facts were last checked against the Claude Code
 bowline measures against are Claude Code's, not bowline's. When a limit moves, `plugin/defaults.json` and
 `plugin/docs/facts.md` change together and the entry here says which.
 
+## Unreleased
+
+- **A summary several sessions share is said once.** On 2026-12-08 four sessions in the first user's repository
+  ended with the same summary in Claude Desktop, "waiting on you: #94, #85 and #95 v2", and the look said it under
+  each of their four worktrees, one matter read as four. Now such words are said once, under ACROSS THE WORKTREES,
+  with the sessions that say them, and each session's line points there. The worktrees stay under WAITS FOR YOU, and
+  prune still gives each its reason whole.
+- **A session's start names the sessions that wait for you.** The look and prune said which sessions wait for you; a
+  session that started was not told, and could archive one or remove its worktree before anyone looked. Now the line
+  at a session's start names them, five at most, with why, from what a hook can read at once: Claude Desktop's
+  records and its unread marks, the questions the hook after a reply recorded, the last look's list of sessions, and
+  the transcripts, read for at most three seconds unless the last look kept what they say. In the first user's
+  repository the whole hook took 3.5 seconds and named 14 sessions.
+- **A transcript kept in another folder's project folder is found.** A session keeps its transcript in the project
+  folder of the folder it started in; when its folder changed afterwards, the crew did not find it and read nothing
+  of its last message or its proposals. Now it looks for the transcript by the session's id in Claude Code's other
+  project folders. On 2026-12-08 none of the 62 sessions in Claude Desktop's sidebar had it elsewhere.
+
 ## 0.24.0 (2026-12-08)
 
 The crew says which sessions wait for you, though git, processes and claims say they hold nothing: a session that

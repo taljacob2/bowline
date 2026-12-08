@@ -59,6 +59,11 @@ Nothing else bowline does reaches the network.
   each proposal's title, id and time, in the repository's git folder (`transcripts.json`), so that a transcript that
   has not changed is not read again; nothing of it is sent. Of the app's record and its Local Storage bowline keeps
   nothing. `crew.waitsFromTranscripts: false` reads no transcript, and `crew.desktop: false` nothing of the app.
+- From the next version, the same at a session's start, to name in one line for Claude the sessions that wait for
+  you, with the questions the hook after a reply recorded and the list of Claude Code's sessions the last `bowline
+  crew` kept; a transcript the last look did not keep is read only in the first three seconds. And when a session's
+  transcript is not in the project folder of its own folder, the names of Claude Code's other project folders, to
+  find it there by the session's id.
 - When a crew command or hook runs in a session: the first eight records of that session's transcript,
   for the one that names the id the session had before Claude Desktop cleared it, and the same of the transcripts
   before it. Only that id is used, and it is kept nowhere; never the conversation.

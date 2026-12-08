@@ -2350,8 +2350,31 @@ answers elsewhere, and the app's own rule for its mark "needs input".
 1. The hook at a session's start says that other sessions are at work; it does not say that one of them waits for
    the person. The look and prune do. Saying it there would need the hook to read the app's Local Storage within its
    budget.
+   (2026-12-08: built, on the person's "fix these too". The hook at a session's start now names the sessions that wait
+   for the person, five at most, with why, before the line about other sessions, from what a hook may read at once: the
+   app's records, its unread marks (0.2 seconds), the questions the hook after a reply recorded, the list of Claude
+   Code's sessions the last look kept, and each transcript, read only in the first three seconds unless the last look
+   kept what it says. claude is never started. Without a look in the last day, every session in the app's sidebar counts
+   as not at work, as the app's own marks do, and a session the app does not know is not seen. In the first user's
+   repository the whole hook took 3.5 seconds and named 14 sessions. The words are Claude's, not the person's: "it
+   proposed a session the person has not started". The hook before a prompt does not say it: a running session is not
+   told when another session comes to wait.)
 2. A session whose transcript lies in another repository's project folder, because it was started there and works
    here by path, is not read for its last message or its proposals.
+   (2026-12-08: measured before it was built. None of the 62 sessions in Claude Desktop's sidebar, and none of the 48
+   that the looks of the first user's two repositories listed, kept its transcript anywhere but in the project folder of
+   its own folder; two had no transcript left at all. A session of another repository that works here by path is not
+   listed here, since its folder is not a worktree of this repository, and stays so: the look counts its worktree at
+   work by its sign. What was built is the case the item names in its first words: when a listed session's transcript is
+   not in its folder's project folder, it is looked for by the session's id in Claude Code's other project folders,
+   listed once per look and only then.)
 3. Sessions whose summaries say the same words, such as the four that ended with "waiting on you: #94, #85 and #95
    v2", each say them under their own worktree. The look could say such words once, under ACROSS THE WORKTREES, with
    the sessions that say them.
+   (2026-12-08: built, on the person's "Repeats said once". A summary that two or more sessions end with in the same
+   words, up to case, spaces and a final period, is said once under ACROSS THE WORKTREES with the sessions that say it,
+   in the spelling most of them use; each session's line says that its summary is blocked on the person in the same
+   words as so many other sessions, and points there. Each worktree stays under WAITS FOR YOU, because the person chose
+   that the summary counts and the matter is not settled for any of them until it is settled; prune still gives each
+   worktree its reason whole, because a reason not to remove a worktree must stand on its own. Only the app's summary is
+   folded: a question of a session's own is its own, even when another session asks the same.)

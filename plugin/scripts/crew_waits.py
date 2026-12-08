@@ -409,6 +409,16 @@ def transcript_facts(path, question_in, cache):
     return facts
 
 
+def kept_facts(path, cache):
+    """Whether what the cache keeps of a transcript is still its present state, so that it is had without a reading."""
+    kept = cache.get(path)
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return False
+    return bool(kept) and kept.get("size") == stat.st_size and kept.get("mtime") == stat.st_mtime_ns
+
+
 def load_cache(path):
     try:
         with open(path, encoding="utf-8") as handle:
@@ -491,6 +501,7 @@ def waits_of(session, record, facts, marks, taken, now, months, quoted):
                       "at": record.get("turnEnded") or record.get("at")})
     if summary and not said:
         found.append({"kind": "summary", "short": "Claude Desktop's summary of its last turn says so",
+                      "summary": summary_words(summary),
                       "words": "Claude Desktop's summary of its last turn says it is blocked on you: "
                                + quoted(summary_words(summary)),
                       "at": record.get("turnEnded") or record.get("at")})
