@@ -553,7 +553,10 @@ def desktop_sessions(config):
     for top, dirs, files in os.walk(folder):
         if len(os.path.relpath(top, folder).split(os.sep)) >= 2:
             dirs[:] = []                                    # the records lie two folders down; nothing deeper is read
-        for name in files:
+        # By name, so that every system lists the sessions in one order: Windows lists a folder sorted, macOS and
+        # Linux in the order the disk keeps.
+        dirs.sort()
+        for name in sorted(files):
             if not (name.startswith("local_") and name.endswith(".json")):
                 continue
             path = os.path.join(top, name)

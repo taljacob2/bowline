@@ -15,6 +15,7 @@ import subprocess
 import sys
 import time
 import unittest
+from unittest import mock
 
 from support import SCRIPTS, ScratchRepo, age_git_folder, assert_lines_fit, git, write
 
@@ -500,6 +501,21 @@ class LookTests(ScratchRepo):
         # A summary of an earlier turn than the last says nothing.
         self.record(PARKED, "cli-parked", TITLE, self.other, **dict(blocked, lastAssistantUuid="u-3"))
         self.assertEqual(self.model()["other"]["group"], "idle")
+
+    def test_the_apps_records_are_read_in_one_order_on_every_system(self):
+        # Windows lists a folder sorted by name; macOS and Linux in the order the disk keeps, which once put two
+        # sessions whose worktree is gone in the other order on macOS only.
+        self.record(OTHER, "cli-done", "#129: the status-tick tests", self.other)
+        self.record(PARKED, "cli-parked", TITLE, self.other)
+        walk = os.walk
+
+        def backwards(folder):
+            for top, dirs, files in walk(folder):
+                files.reverse()
+                dirs.reverse()
+                yield top, dirs, files
+        with mock.patch("os.walk", backwards):
+            self.assertEqual([record["desktop"] for record in crew.desktop_sessions({})], [PARKED, OTHER])
 
     def test_a_session_whose_worktree_is_gone_is_not_told_to_be_archived_while_it_waits(self):
         removed = os.path.join(self.repo, ".claude", "worktrees", "removed")
