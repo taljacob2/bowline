@@ -342,6 +342,21 @@ class WaitsOfTests(unittest.TestCase):
         self.assertIsNone(crew.blocked_summary({}))
 
 
+class BackwardsOs:
+    """The os module as crew sees it, except that a walk lists each folder's entries in reverse, as a disk may. Only
+    crew's name for os is replaced: Python 3.8's os.walk calls itself through os.walk for each folder below."""
+
+    def __getattr__(self, name):
+        return getattr(os, name)
+
+    @staticmethod
+    def walk(folder, *args, **kwargs):
+        for top, dirs, files in os.walk(folder, *args, **kwargs):
+            files.reverse()
+            dirs.reverse()
+            yield top, dirs, files
+
+
 class LookTests(ScratchRepo):
     def setUp(self):
         super().setUp()
@@ -507,14 +522,7 @@ class LookTests(ScratchRepo):
         # sessions whose worktree is gone in the other order on macOS only.
         self.record(OTHER, "cli-done", "#129: the status-tick tests", self.other)
         self.record(PARKED, "cli-parked", TITLE, self.other)
-        walk = os.walk
-
-        def backwards(folder):
-            for top, dirs, files in walk(folder):
-                files.reverse()
-                dirs.reverse()
-                yield top, dirs, files
-        with mock.patch("os.walk", backwards):
+        with mock.patch.object(crew, "os", BackwardsOs()):
             self.assertEqual([record["desktop"] for record in crew.desktop_sessions({})], [PARKED, OTHER])
 
     def test_a_session_whose_worktree_is_gone_is_not_told_to_be_archived_while_it_waits(self):
