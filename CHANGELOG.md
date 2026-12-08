@@ -4,7 +4,14 @@ Every version names the date its facts were last checked against the Claude Code
 bowline measures against are Claude Code's, not bowline's. When a limit moves, `plugin/defaults.json` and
 `plugin/docs/facts.md` change together and the entry here says which.
 
-## Unreleased
+## 0.24.0 (2026-12-08)
+
+The crew says which sessions wait for you, though git, processes and claims say they hold nothing: a session that
+Claude Desktop marks unread, as needing your answer or as failed, whose last message asks a question, whose question
+in Claude Code's dialog was never answered, that proposed a session you have not started, or whose summary in the
+app says it is blocked on you, offline sessions included; prune keeps its worktree and never says to archive it.
+New: the setting `crew.waitsFromTranscripts`. No Claude Code limit moved; `docs/facts.md` adds what was observed
+about Claude Desktop's marks in its sidebar and a session's proposal of another session.
 
 - **A session that waits for you is said to, though it holds nothing.** `bowline crew` decided a worktree's group
   from git, processes, claims and Claude Code's state of a running session, so an offline session in Claude

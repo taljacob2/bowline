@@ -2,7 +2,8 @@
 
 This page says what the bowline plugin reads, writes and sends, for anyone who installs it. It applies from bowline
 0.6.2 on; what the crew reads and writes was added in 0.10.0, its check before an edit in 0.11.0, and the record of
-the hooks' own time and the copies of plans and notes in 0.23.0.
+the hooks' own time and the copies of plans and notes in 0.23.0, and what the crew reads to say which sessions wait
+for you in 0.24.0.
 
 ## Who is behind bowline, and what they receive
 
@@ -39,14 +40,15 @@ Nothing else bowline does reaches the network.
   at a session's start and before each prompt, when the transcript files in Claude Code's project folders for the
   repository's worktrees, and each worktree's own git folder, were last written. For this, of a transcript bowline
   reads only the session's title, from the last 256 KB of the file, to name a session when that list cannot be had;
-  never the conversation (what `bowline crew` reads to say which sessions wait for you is below). It keeps the names of the worktrees it has named to a session, in the repository's git folder, so
-  that it names each one once; nothing of this is sent.
+  never the conversation (what `bowline crew` reads to say which sessions wait for you is below). It keeps the names
+  of the worktrees it has named to a session, in the repository's git folder, so that it names each one once;
+  nothing of this is sent.
 - From 0.16.0, when you or Claude run `bowline crew`, Claude Desktop's record of each of its Code sessions on your
   machine, every account's. Of each record bowline reads only the session's id in the app and in Claude Code, the
   Claude Code ids it had before the app cleared it, its title, whether it is archived, its folder, its worktree and
   when it was last active; never its settings, its tools or its conversation. It keeps none of it, and
   `crew.desktop: false` turns this off.
-- From the next version, when you or Claude run `bowline crew` or `bowline crew prune`, to say which sessions wait
+- From 0.24.0, when you or Claude run `bowline crew` or `bowline crew prune`, to say which sessions wait
   for you: from Claude Desktop's record of each session, when you last opened it, when its last turn ended, the
   app's mark that a question of its waits for your answer, an error that ended a turn, the app's one-line summary of
   its last turn when it says the session is blocked on you, with what you must do, the ids of the sessions it
