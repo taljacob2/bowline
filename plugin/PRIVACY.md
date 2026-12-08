@@ -59,6 +59,11 @@ Nothing else bowline does reaches the network.
   it is, to take that question back.
 - Before an edit that Claude makes with the Edit, Write or NotebookEdit tool: the path of the file, from the hook's
   input, to say whether another worktree of the repository holds that file. Never the file's content or the edit.
+- From the version after 0.22.2, the plans Claude shows you through ExitPlanMode, which Claude Code gives the hook;
+  after Claude writes a markdown file with Write or Edit, the file's path, and the file itself only when it is
+  markdown in the system's temp folder or in Claude Code's plans folder and outside any git repository; and, when you
+  or Claude run `bowline plans rescue`, the lines of the transcripts in Claude Code's project folders that name the
+  ExitPlanMode tool or a plan file, and the plan files those lines name.
 
 ## What bowline writes
 
@@ -90,6 +95,12 @@ Nothing else bowline does reaches the network.
   worktrees, an autosplit worker, a check holding the turn, named by those words alone). Never a prompt, a reply, a
   file's content or any program's command line. Only `bowline hooks` reads it; nothing of it is sent. Lines are kept
   14 days, and a repository's `.claude/bowline.json` turns the record off for its hooks with `hookTimes.record: false`.
+- Copies of those plans and notes, in the memory folder of the project (`plans/` and `scratch/`), or in the folder
+  `plans.folder` names, with the time, the session's random identifier, the folder, the branch and the path of the
+  file each came from; a string shaped like a token is replaced by a note. Once the memory backup is set up, they go
+  to your remote with the notes, so they stay as private as that repository. Beside them, in Claude Code's
+  configuration folder (`bowline/plans`), which plans each session kept and where each note's copy is, forgotten
+  after `plans.stateDays` (60). `plans.keep: false` turns all of it off for a repository.
 - A hook entry in Claude Code's settings file, only when you run `memory setup` without the plugin.
 
 ## Personal data

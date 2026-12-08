@@ -10,14 +10,17 @@
 // file tries the names in the order each system makes likely and uses the first one that runs.
 
 //
-// One hook is answered here when it can be, without Python: the crew's check before an edit. It runs before every
-// Edit, Write and NotebookEdit of every session, and in most repositories it has nothing to say, because the
-// repository has one worktree. Starting Python for that costs a few tenths of a second per edit, and over a second on
-// a machine that is busy, so this file first looks whether the edited file's repository has another worktree at all.
+// Two hooks are answered here when they can be, without Python, because each runs at every edit of every session and
+// almost always has nothing to do. Starting Python for that costs a few tenths of a second per edit, and over a second
+// on a machine that is busy. The crew's check before an edit has nothing to say in a repository with one worktree, so
+// this file first looks whether the edited file's repository has another worktree at all. The copy of Claude's own
+// notes after a Write or an Edit (scripts/plans.py) has nothing to keep unless the file is markdown in the system's
+// temp folder or in Claude Code's plans folder, so this file looks at the path first.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, isAbsolute, join } from "node:path";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const entry = join(dirname(fileURLToPath(import.meta.url)), "bowline.py");
@@ -63,16 +66,57 @@ function nothingToSayBeforeEdit(text) {
   }
 }
 
-// Standard input goes to Python as it is, except for the check before an edit, which is read here first.
+// Whether the copy after a Write or an Edit has nothing to keep, told from the hook's JSON alone: no absolute file
+// path, a file that is not markdown, or one outside Claude Code's plans folder and the system's temp folder. Python
+// checks the same again, and also leaves out a file inside a git repository there.
+function nothingToKeep(text) {
+  let path;
+  try {
+    path = (JSON.parse(text).tool_input || {}).file_path;
+  } catch {
+    return true;
+  }
+  if (typeof path !== "string" || !isAbsolute(path) || !/\.(md|markdown)$/i.test(path)) {
+    return true;
+  }
+  const config = process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
+  const places = [join(config, "plans"), process.env.TMPDIR, process.env.TEMP, process.env.TMP, tmpdir()];
+  if (!windows) {
+    places.push("/tmp");
+  }
+  const forms = (p) => {
+    const out = [resolve(p)];
+    try {
+      out.push(realpathSync.native(p));
+    } catch {
+      // a path that does not exist has only the form it was given
+    }
+    return out.map((f) => (windows ? f.toLowerCase() : f));
+  };
+  const file = forms(path);
+  for (const place of places.filter(Boolean)) {
+    for (const root of forms(place)) {
+      const inside = root.endsWith(sep) ? root : root + sep;
+      if (file.some((f) => f.startsWith(inside))) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+// Standard input goes to Python as it is, except for the hooks answered here when they can be, which read it first.
+const FAST = { "crew before-edit --hook": nothingToSayBeforeEdit, "plans written --hook": nothingToKeep };
 let stdio = "inherit";
 let input;
-if (words.join(" ") === "crew before-edit --hook") {
+const fast = FAST[words.join(" ")];
+if (fast) {
   try {
     input = readFileSync(0, "utf8");
   } catch {
     input = "";
   }
-  if (nothingToSayBeforeEdit(input)) {
+  if (fast(input)) {
     process.exit(0);
   }
   stdio = ["pipe", "inherit", "inherit"];

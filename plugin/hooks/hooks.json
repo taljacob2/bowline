@@ -1,5 +1,5 @@
 {
-  "description": "At a session's start, measures the repository and the memory and puts a one-line finding into Claude's context when something is over budget or unbacked (nothing when clean); after every reply, measures again and shows the person one reminder when something new crosses a limit, which Claude hears at the next prompt; pushes the memory folder's backup after every reply and when a session ends (only when the folder is a git repository); at the same moments, when the repository turned autosplit on, starts the background worker that prepares the split of a CLAUDE.md over the limits on a branch of its own; runs the commit gate before a git commit that Claude issues, blocking it on a hit; at a session's start, also says in one line when other Claude Code sessions are at work in the repository, and names first each worktree that holds a link to a folder outside it, which a removal of the worktree could delete through; and after a git rebase, pull, push or commit that Claude issues, tells Claude, only when there is something to tell, that a number of a numbered list now appears twice, that a build's stamp names a commit the branch no longer holds, or, after a commit as well, that another session waits on this worktree; and before an edit that Claude makes with the Edit, Write or NotebookEdit tool, tells Claude, once per session and file and without blocking the edit, when another worktree of the repository holds the file: changed there, committed there and not pushed, or claimed there (in a repository with one worktree the launcher answers without starting Python); around a /clear, which gives the conversation a new session id, links the old id to the new one so that the session's claims, words and place in the push queue stay its own; and four reminders about decisions, none of which blocks: before a prompt that follows a reply that asked the person a question in its last three lines and held a recommendation, tells Claude once to record the decision or to read the records again (the doctor's hooks after a reply and before a prompt carry it), and says the same next to the answer to a question Claude asked with the AskUserQuestion tool when one of its choices holds a recommendation; after a compaction, tells Claude to open the record of a recommendation the summary holds before repeating it; and before a compaction, gives the summary words that keep an open question's choices, their reasons and what was read for it (decisions.remind false turns the four off). Every hook runs node with scripts/run.mjs, which finds Python 3 and runs scripts/bowline.py; each keeps to a budget of about half its time limit, and each run adds a line about its own time to a record on this machine (bowline/hooks.jsonl in Claude Code's configuration folder, read by bowline hooks).",
+  "description": "At a session's start, measures the repository and the memory and puts a one-line finding into Claude's context when something is over budget or unbacked (nothing when clean); after every reply, measures again and shows the person one reminder when something new crosses a limit, which Claude hears at the next prompt; pushes the memory folder's backup after every reply and when a session ends (only when the folder is a git repository); at the same moments, when the repository turned autosplit on, starts the background worker that prepares the split of a CLAUDE.md over the limits on a branch of its own; runs the commit gate before a git commit that Claude issues, blocking it on a hit; at a session's start, also says in one line when other Claude Code sessions are at work in the repository, and names first each worktree that holds a link to a folder outside it, which a removal of the worktree could delete through; and after a git rebase, pull, push or commit that Claude issues, tells Claude, only when there is something to tell, that a number of a numbered list now appears twice, that a build's stamp names a commit the branch no longer holds, or, after a commit as well, that another session waits on this worktree; and before an edit that Claude makes with the Edit, Write or NotebookEdit tool, tells Claude, once per session and file and without blocking the edit, when another worktree of the repository holds the file: changed there, committed there and not pushed, or claimed there (in a repository with one worktree the launcher answers without starting Python); around a /clear, which gives the conversation a new session id, links the old id to the new one so that the session's claims, words and place in the push queue stay its own; and four reminders about decisions, none of which blocks: before a prompt that follows a reply that asked the person a question in its last three lines and held a recommendation, tells Claude once to record the decision or to read the records again (the doctor's hooks after a reply and before a prompt carry it), and says the same next to the answer to a question Claude asked with the AskUserQuestion tool when one of its choices holds a recommendation; after a compaction, tells Claude to open the record of a recommendation the summary holds before repeating it; and before a compaction, gives the summary words that keep an open question's choices, their reasons and what was read for it (decisions.remind false turns the four off). It also keeps every plan Claude shows through ExitPlanMode, before the person answers, and marks it approved when they approve, and keeps the last state of each markdown file Claude writes with Write or Edit in the system's temp folder or Claude Code's plans folder, copying both into the project's memory folder (or plans.folder), where Claude Code's cleanup never deletes them; for any other file the launcher answers without starting Python. Every hook runs node with scripts/run.mjs, which finds Python 3 and runs scripts/bowline.py; each keeps to a budget of about half its time limit, and each run adds a line about its own time to a record on this machine (bowline/hooks.jsonl in Claude Code's configuration folder, read by bowline hooks).",
   "hooks": {
     "UserPromptSubmit": [
       {
@@ -135,9 +135,42 @@
             "timeout": 15
           }
         ]
+      },
+      {
+        "matcher": "ExitPlanMode",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/run.mjs", "plans", "shown", "--hook"],
+            "timeout": 15
+          }
+        ]
       }
     ],
     "PostToolUse": [
+      {
+        "matcher": "ExitPlanMode",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/run.mjs", "plans", "approved", "--hook"],
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/run.mjs", "plans", "written", "--hook"],
+            "timeout": 15
+          }
+        ]
+      },
       {
         "matcher": "AskUserQuestion",
         "hooks": [

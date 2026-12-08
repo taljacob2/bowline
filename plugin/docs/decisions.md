@@ -2197,3 +2197,63 @@ solid-state disk, on Linux or on macOS; several samples of each setting.
 3. What one `git status` costs a spinning disk by itself, about seven reads waiting at a time: whether
    `core.preloadIndex`, git's cache of untracked folders (`core.untrackedCache`) or its watcher of the file system
    would lower it without writing into another session's worktree.
+
+## 2026-12-07: every plan, and the notes Claude writes for itself, are kept where the cleanup never reaches
+
+**What the person asked.** "Bowline should notice when ever there is a plan or an internal markdown of claude talking
+to itself or even temporary storing it, it should be stored 'forever' on disk on a directory (for example the
+'Documents' directory...), (or in a directory inside the memory repository)." Why, in their words: "when we plan with
+claude it may use 'randomized names' of plans - and retention of 30 days". They asked that the session work with the "Bowline crew status" session; it answered that
+the plans it reminds the person of are numbered items of safe-simulator's roadmap, not plan files, and that it holds
+no answer about `cleanupPeriodDays`.
+
+**What was found.** Claude Code writes a plan made in plan mode to one file per session in `~/.claude/plans`, and
+each new plan of the session overwrites it: in one transcript a single file held ROADMAP #46, then #43, then #41. The
+cleanup deletes that folder's files after `cleanupPeriodDays`, 30 by default and not set on the first user's machine,
+where one plan file was left, of 2026-11-14. `plansDirectory` cannot help: a path outside the project falls back to
+`~/.claude/plans`, and a path inside it puts the plans in a worktree that is removed, or in the repository's history.
+A PreToolUse hook on ExitPlanMode is given the plan's text and its file's path; the PostToolUse hook runs when the
+person approves. The transcripts on the first user's machine still held 22 different plans shown through
+ExitPlanMode, in three projects, none of them bowline's, and named one plan file still in the folder.
+
+**The decision.** Three hooks and a command, `plans.py`. Before the person answers a plan shown through
+ExitPlanMode, the plan is kept as `plans/<date>-<time>-<title>.md`, with the session, the folder, the branch and the
+plan file in its front matter; the hook after an approval marks it approved, so a plan sent back stays "shown" and
+the next one is kept beside it. After Claude writes a markdown file with Write or Edit in the system's temp folder,
+where the scratchpad is, or in Claude Code's plans folder, outside any git repository, its last state is kept in
+`scratch/`. `bowline plans rescue` keeps the plans the transcripts still hold, `--all` for every project.
+
+**Where, and who chose it.** The person named two places, Documents or the memory repository, as acceptable. Claude
+chose the default, the project's memory folder, for three reasons: it is the nearest case bowline already handles
+(the memory notes, which `memory push` backs up after every reply), so a plan is backed up with them to the person's
+private remote once the backup is set up; every worktree of a repository shares it, so a plan made in a worktree is
+not lost with the worktree; and Claude Code's cleanup never deletes the auto memory. The strongest argument against
+it: a person browsing for a plan finds Documents more easily than `~/.claude/projects/<project>/memory/plans`, and
+until the memory backup is set up the memory folder is on one machine only, as Documents is. `plans.folder` takes a
+path such as `~/Documents/Claude plans` for anyone who prefers it. Asked with these reasons, and with "Documents
+folder" as the other choice, the person answered "Memory folder (Recommended)" (2026-12-08).
+
+**Built and checked.** A string shaped like a token is replaced in every kept file, because the memory folder is
+pushed; the launcher answers the hook after an edit without Python for every file that is not markdown in one of the
+two places. Thirteen tests on scratch repositories, two of them through the launcher. Live with Claude Code 2.1.333
+and `--plugin-dir`, on a scratch repository: a note written to the temp folder, and a plan drafted in plan mode,
+were each kept in `scratch/`; each hook's own work took 0.02 seconds. ExitPlanMode is not offered in `claude -p`, so
+the two hooks on it were tried only with the JSON the documentation describes, not in a live session.
+
+**The rescue, and how the round ends.** Asked whether to rescue the plans the transcripts held, which writes them
+into the memory folders of three other projects, the person answered "Yes, rescue them (Recommended)"; asked how the
+round ends, "Commit, then live trial (Recommended)": a commit on the branch, then a live session in which the person
+approves one plan and sends one back, before anything is pushed (both 2026-12-08). The rescue kept 23 files that
+day: the 22 plans and the plan file, in the memory folders of safe-simulator (9), swagger-test (9) and
+working-hours-counter (5). Its first run wrote `kept-by` twice in each file's front matter; the code and the 23 files
+were corrected the same day.
+
+**Left for later**, each a concrete piece of work this round does not hold:
+
+1. The two hooks on ExitPlanMode in a live interactive session started with `--plugin-dir`, where the person
+   approves one plan and sends one back.
+2. A note Claude writes with a shell command rather than Write or Edit, and the summaries of compactions, which stay
+   only in the transcripts.
+3. The doctor saying when `cleanupPeriodDays` is unset, so that the person knows what the cleanup takes; the session
+   "Keep Claude sessions and context from being lost" offered on 2026-12-05 to set it to 36500 and waits for the
+   person's answer.

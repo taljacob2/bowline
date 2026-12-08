@@ -6,6 +6,17 @@ bowline measures against are Claude Code's, not bowline's. When a limit moves, `
 
 ## Unreleased
 
+- **Every plan Claude shows, and the notes Claude writes for itself, are kept for good.** Claude Code writes a plan
+  to `~/.claude/plans`, overwrites it with the session's next plan, and deletes it after `cleanupPeriodDays` (30 by
+  default), with the session's scratchpad; on the first user's machine one plan file was left. `plansDirectory` can
+  move the plans only inside the project. Three new hooks copy them into the project's memory folder, which every
+  worktree shares, the cleanup never deletes, and the memory backup pushes: each plan shown through ExitPlanMode,
+  before the person answers, into `plans/`, marked approved when they approve it; and the last state of each markdown
+  file Claude writes with Write or Edit in the system's temp folder or the plans folder, into `scratch/`. The
+  launcher answers the hook after an edit without Python for every other file. `bowline plans rescue` keeps the plans
+  the transcripts still hold (`--all` for every project; 22 plans on the first user's machine). `plans.folder` keeps them
+  elsewhere, such as Documents. Left out: a plan drafted and never written with Write or Edit, a note written by a
+  shell command, and the summaries of compactions.
 - **The hooks after a reply, at a session's start and before an edit fit their limits.** Claude Code cancelled them
   158 times between 2026-11-20 and 2026-12-06 on the first user's machine, whose repositories are on a USB hard disk,
   and dropped everything they said. Each now has a budget of its own, about half its limit: 10 seconds for the

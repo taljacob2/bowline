@@ -150,6 +150,20 @@
   "hookTimesWhy": {
     "record": "Whether the hooks of this repository add a line about their own time to the record on this machine, bowline/hooks.jsonl in Claude Code's configuration folder, which `bowline hooks` reads. Claude Code keeps a hook's time only when the hook printed something or ran past its limit, so a stretch of slow hooks left no trace of what made the machine busy. A line holds the hook, the repository's folder, the session's id, the seconds of its parts, how many programs it started and what bowline had running beside it; never a prompt, a reply, a file's content or a command line. It stays on the machine, 14 days. false turns it off for this repository's hooks."
   },
+  "plans": {
+    "keep": true,
+    "folder": null,
+    "scratch": true,
+    "scratchMaxBytes": 1048576,
+    "stateDays": 60
+  },
+  "plansWhy": {
+    "keep": "Whether bowline keeps every plan Claude shows the person through ExitPlanMode, approved or sent back, in the plans folder of this project's place (plans.folder). Claude Code writes a plan to a file in ~/.claude/plans named by three random words, overwrites it with the session's next plan, and deletes it after cleanupPeriodDays, 30 by default; plansDirectory can move it only inside the project. false keeps nothing new for this repository.",
+    "folder": "Where a project's plans and notes are kept. null, the default, is the memory folder Claude Code gives the project, which every worktree of a repository shares, which Claude Code's cleanup never deletes, and which bowline's memory backup pushes to a private remote. A path (~ and environment variables expanded), such as ~/Documents/Claude plans, keeps them in a subfolder of it named like the project's folder in Claude Code's configuration; nothing backs that folder up but what the person sets up.",
+    "scratch": "Whether bowline also keeps the last state of each markdown file Claude writes with Write or Edit in the system's temp folder, where a session's scratchpad is, or in Claude Code's plans folder, outside any git repository: a plan as it was drafted, a note Claude kept for itself. Copied into the scratch folder of the project's place. false keeps plans only.",
+    "scratchMaxBytes": "The largest markdown file kept as a note, in bytes; a larger one is not copied, because a note that size is output, not something Claude wrote to think with.",
+    "stateDays": "How long bowline remembers, per session, which plans it kept and where each note's copy is, so that a plan shown twice is kept once and an approval marks the plan it follows. In Claude Code's configuration folder, bowline/plans; a session that kept nothing for this many days is forgotten."
+  },
   "outsidePaths": [
     "scratchpad['`\\\\/]",
     "AppData",

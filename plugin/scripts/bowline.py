@@ -10,6 +10,7 @@
     python -I scripts/bowline.py crew | claim <key> [--why <words>] [--new] | release <key>... | run -- <command> | after-rebase | after-push | before-edit --file <path>
     python -I scripts/bowline.py decisions find <word>... [--verbose] | records | section | after-question [--hook] | after-compact [--hook] | before-compact [--hook]
     python -I scripts/bowline.py hooks [--days <n>]
+    python -I scripts/bowline.py plans [--repo <path>] | rescue [--all] [--dry-run] | shown --hook | approved --hook | written --hook
 
 Each command is its own module beside this file and can be run directly with the same arguments. A hook's run, one
 with --hook or the doctor's --watch, --pending or --brief, adds a line to the record of the hooks' own time when it
@@ -32,6 +33,7 @@ COMMANDS = {
     "crew": ("crew", "work beside other sessions in one repository: who is here, claim, release, say, run -- <command>, after-rebase, after-push, before-edit"),
     "decisions": ("decisions", "where a subject was decided, before a question goes to the person: find <word>..., records, section, after-question, after-compact, before-compact"),
     "hooks": ("hooktimes", "the hooks' own time on this machine, and the slow stretches with what bowline ran beside them"),
+    "plans": ("plans", "keep every plan Claude shows and the notes it writes for itself: where they are, rescue [--all], shown, approved, written"),
 }
 LATER = {}
 
