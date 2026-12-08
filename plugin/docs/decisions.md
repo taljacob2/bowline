@@ -2238,7 +2238,10 @@ pushed; the launcher answers the hook after an edit without Python for every fil
 two places. Thirteen tests on scratch repositories, two of them through the launcher. Live with Claude Code 2.1.333
 and `--plugin-dir`, on a scratch repository: a note written to the temp folder, and a plan drafted in plan mode,
 were each kept in `scratch/`; each hook's own work took 0.02 seconds. ExitPlanMode is not offered in `claude -p`, so
-the two hooks on it were tried only with the JSON the documentation describes, not in a live session.
+the two hooks on it were tried in a terminal session the person drove (2026-12-08, Claude Code 2.1.333): the plan was
+kept when shown and marked approved four seconds later, when the person approved it, with its session, folder, branch
+and plan file; the draft Claude wrote to the plans folder went to `scratch/`, and the README edited inside the trial's
+git repository was left alone. The person approved the first plan, so a plan sent back was seen only in the tests.
 
 **The rescue, and how the round ends.** Asked whether to rescue the plans the transcripts held, which writes them
 into the memory folders of three other projects, the person answered "Yes, rescue them (Recommended)"; asked how the
@@ -2250,8 +2253,8 @@ were corrected the same day.
 
 **Left for later**, each a concrete piece of work this round does not hold:
 
-1. The two hooks on ExitPlanMode in a live interactive session started with `--plugin-dir`, where the person
-   approves one plan and sends one back.
+1. A plan sent back in a live session: that the hook after the tool does not run then, as the documentation says of
+   a tool that does not complete, so the kept plan stays "shown".
 2. A note Claude writes with a shell command rather than Write or Edit, and the summaries of compactions, which stay
    only in the transcripts.
 3. The doctor saying when `cleanupPeriodDays` is unset, so that the person knows what the cleanup takes; the session
