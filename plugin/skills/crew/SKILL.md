@@ -19,7 +19,9 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/run.mjs" crew
 ```
 
 It puts what matters first, each worktree once: **WAITS FOR YOU** (a session asks the person a question, waits in
-its own window for an answer or a permission, or is blocked, or Claude Code gives it a state the look does not know,
+its own window for an answer or a permission, or is blocked, or Claude Code gives it a state the look does not know;
+or a session that is not at work, an offline one too, is unread in Claude Desktop's sidebar, asks a question in its
+last message, or proposed a session that nobody started, as the items below say;
 or its sessions are idle while it holds files not committed or commits not on the pushed branch, or while git gave
 no answer about what it holds (a slow disk, a damaged index: measured again alone, then said); untracked
 files that nobody has written for a day, such as a tool's old cache, do not count, and are listed under IDLE with
@@ -63,9 +65,23 @@ gives the same as data.
 - **An offline session** is a session with no process that can still be taken up again: a background session that
   Claude Code still lists with the state it last recorded, often "blocked", or a Claude Desktop session in the
   person's sidebar, not archived, whose process has ended (`claude agents` does not list it; the app's record of its
-  sessions does). The look names it beside its worktree, and never counts it as waiting for the person or as at
-  work. It holds no memory; the person can open it to take it up again. Its worktree is not safe to remove, because
-  the session reopened after a removal would find its folder gone: the person archives it first.
+  sessions does). The look names it beside its worktree and never counts it as at work, since no process of it
+  runs. It waits for the person only in the ways the next item names. It holds no memory; the person can open it to
+  take it up again. Its worktree is not safe to remove, because the session reopened after a removal would find its
+  folder gone: the person archives it first, once nothing of it is left open.
+- **A session that waits for you though it holds nothing.** A session that is not at work, offline ones included,
+  waits for the person when Claude Desktop marks it unread in its sidebar (a turn ended that the person has not
+  opened, or the person marked it so by hand), as needing an answer, or as failed; when its transcript's last
+  message asks a question that nobody answered; when a question in Claude Code's dialog was never answered; or when
+  it proposed a session (`start_session`, `own_initiative`) whose card nobody started or dismissed, while the card
+  lasts, seven days; or when Claude Desktop's one-line summary of its last turn says it is blocked on the person,
+  which a model writes and so comes last, and only when nothing firmer says what the session asked. The look puts
+  its worktree under WAITS FOR YOU and says why under the session ("waits for you: unread in Claude Desktop's
+  sidebar", "waits for you: its last message asks: ...", "waits for you: it proposed a session you have not started:
+  ..., until ...", "waits for you: Claude Desktop's summary of its last turn says it is blocked on you: ..."). Tell
+  the person, with the session linked, and never offer to archive it: archiving says its work is finished. The
+  unread mark comes from the app's Local Storage, the marks and the summary from its record of the session, the rest
+  from the transcript; `crew.waitsFromTranscripts: false` reads no transcript.
 - **A session whose worktree is gone** is one in the sidebar, not archived, whose worktree was removed or is being
   removed. The look lists it under ACROSS THE WORKTREES; tell the person to archive it.
 - **A session left out of Claude Code's list.** `claude agents` leaves out some sessions whose process runs, such as
@@ -297,8 +313,10 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/run.mjs" crew prune
 It names the worktrees that are safe to remove (git answered about it, every file committed, every commit on the
 pushed branch by content, no session, process, claim, lock or place in the queue, and no sign of work for `crew.pruneHours`) and why each
 other one is not. A session offline in Claude Desktop's sidebar counts as a session until the person archives it,
-because reopened after a removal it would find its folder gone; prune names it and says to archive it first. Show the
-list to the person, with each session it names linked. Only on their yes, run `crew prune --remove <name>...`: each is checked
+because reopened after a removal it would find its folder gone; prune names it and says to archive it first. A
+session that waits for the person (unread, a question, a proposal nobody started) comes first among the reasons, and
+prune never says to archive it: take it up with the person first. Show the list to the person, with each session it
+names linked. Only on their yes, run `crew prune --remove <name>...`: each is checked
 again and removed with `git worktree remove`, never with `--force`, and its branch stays. Start it in the background,
 because a worktree with its own `node_modules` takes minutes to delete on Windows, and a command stopped at a time
 limit leaves git's deletion half done. Never remove a worktree the list calls not safe, and never one by hand.

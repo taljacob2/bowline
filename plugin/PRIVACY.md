@@ -37,15 +37,26 @@ Nothing else bowline does reaches the network.
   files each worktree changed; the list of Claude Code's sessions on your machine that `claude agents --json` gives,
   with each session's name, folder, process id and whether it is busy, when you or Claude run `bowline crew`; and,
   at a session's start and before each prompt, when the transcript files in Claude Code's project folders for the
-  repository's worktrees, and each worktree's own git folder, were last written. Of a transcript bowline reads only
-  the session's title, from the last 256 KB of the file, to name a session when that list cannot be had; never the
-  conversation. It keeps the names of the worktrees it has named to a session, in the repository's git folder, so
+  repository's worktrees, and each worktree's own git folder, were last written. For this, of a transcript bowline
+  reads only the session's title, from the last 256 KB of the file, to name a session when that list cannot be had;
+  never the conversation (what `bowline crew` reads to say which sessions wait for you is below). It keeps the names of the worktrees it has named to a session, in the repository's git folder, so
   that it names each one once; nothing of this is sent.
 - From 0.16.0, when you or Claude run `bowline crew`, Claude Desktop's record of each of its Code sessions on your
   machine, every account's. Of each record bowline reads only the session's id in the app and in Claude Code, the
   Claude Code ids it had before the app cleared it, its title, whether it is archived, its folder, its worktree and
   when it was last active; never its settings, its tools or its conversation. It keeps none of it, and
   `crew.desktop: false` turns this off.
+- From the next version, when you or Claude run `bowline crew` or `bowline crew prune`, to say which sessions wait
+  for you: from Claude Desktop's record of each session, when you last opened it, when its last turn ended, the
+  app's mark that a question of its waits for your answer, an error that ended a turn, the app's one-line summary of
+  its last turn when it says the session is blocked on you, with what you must do, the ids of the sessions it
+  proposed that were started, dismissed or ran out, and the proposal it was started from; from the app's Local
+  Storage, only the key that says which sessions the sidebar marks unread; and from the transcript of each listed
+  session that is not at work, its last message, a question in Claude Code's dialog left without an answer, and the
+  calls that propose, start or dismiss a session. Of a transcript bowline keeps only the question it asks you and
+  each proposal's title, id and time, in the repository's git folder (`transcripts.json`), so that a transcript that
+  has not changed is not read again; nothing of it is sent. Of the app's record and its Local Storage bowline keeps
+  nothing. `crew.waitsFromTranscripts: false` reads no transcript, and `crew.desktop: false` nothing of the app.
 - When a crew command or hook runs in a session: the first eight records of that session's transcript,
   for the one that names the id the session had before Claude Desktop cleared it, and the same of the transcripts
   before it. Only that id is used, and it is kept nowhere; never the conversation.

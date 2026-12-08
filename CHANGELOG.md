@@ -4,6 +4,25 @@ Every version names the date its facts were last checked against the Claude Code
 bowline measures against are Claude Code's, not bowline's. When a limit moves, `plugin/defaults.json` and
 `plugin/docs/facts.md` change together and the entry here says which.
 
+## Unreleased
+
+- **A session that waits for you is said to, though it holds nothing.** `bowline crew` decided a worktree's group
+  from git, processes, claims and Claude Code's state of a running session, so an offline session in Claude
+  Desktop's sidebar never waited for anyone, and an idle one whose reply asked nothing in its last three lines read
+  "idle". On 2026-12-07 that hid two sessions in the first user's repository: one had proposed a session that was
+  never started, the other ended by asking which of three items to start, and both were unread in the sidebar. The
+  look listed them under IDLE, HOLDING NOTHING, and prune's only reason to keep them was "archive it first". Now a
+  session that is not at work, offline ones included, waits for you when Claude Desktop marks it unread (read from
+  the app's Local Storage), as needing your answer or as failed (from its record of the session); when its
+  transcript's last message asks a question you have not answered; when a question in Claude Code's dialog was never
+  answered; when it proposed a session whose card nobody started or dismissed, until the card runs out after seven
+  days; or, last and in its own words, when Claude Desktop's one-line summary of its last turn says it is blocked on
+  you, which caught an administrator prompt and a BIOS update that nothing else did. The look puts its worktree
+  under WAITS FOR YOU with why under the session, and prune names it first and never says to archive it. Of a
+  transcript only the question and each proposal's title, id and time are kept, in the repository's git folder, so
+  that an unchanged transcript is not read again; `crew.waitsFromTranscripts: false` reads none. Reading 31
+  transcripts of 721 MB took 2.2 seconds the first time and 2 milliseconds after.
+
 ## 0.23.0 (2026-12-08)
 
 Every plan Claude shows, and the markdown Claude writes for itself, kept where Claude Code's cleanup never reaches;

@@ -2260,3 +2260,98 @@ were corrected the same day.
 3. The doctor saying when `cleanupPeriodDays` is unset, so that the person knows what the cleanup takes; the session
    "Keep Claude sessions and context from being lost" offered on 2026-12-05 to set it to 36500 and waits for the
    person's answer.
+
+## 2026-12-07: a session that waits for the person, though it holds nothing
+
+**The question.** The look decided a worktree's group from git, processes, claims and Claude Code's state of a running
+session. An offline session in Claude Desktop's sidebar was never counted as waiting, and an idle one whose last reply
+asked nothing in its last three lines read "idle". On 2026-12-07, in the first user's repository, that hid real open
+work. The session of #202 had ended with three points under "Worth a decision" and had proposed a session (#213) that
+the person never started. The session of #193 had ended by asking which of three items to start. Claude Desktop's
+sidebar marked several such sessions unread. The look listed their worktrees under IDLE, HOLDING NOTHING, and prune's
+only reason to keep them was "archive it first", which invited the person to archive open work. The person found them
+by hovering over the sidebar: "i expected you to say that they are waiting for me to handle them and that they are not
+to be deleted. and that they even suggested new sessions nested from them." The session that heard it asked for the
+look and prune to find such a session and say why, and to decide with the person how far to read a last message's
+words.
+
+**The decision.** For every session the look lists that is not at work, offline ones included, a new module,
+`crew_waits.py`, finds whether it waits for the person, and why:
+
+- Claude Desktop's own marks of the session's row in its sidebar. "Unread" (a turn ended that the person has not
+  opened, or one marked unread by hand) is read from the app's Local Storage, the one key `epitaxy-unread-v1`.
+  "Needs your answer" is `standingAsk` in the app's record of the session, which the app sets when a reply ends by
+  asking the person something. "Failed" is an error that ended the last turn, not opened since.
+- The session's transcript: its last message, when one of its last three lines asks a question (the rule of the hook
+  after a reply) and no message from the person followed it; a question in Claude Code's dialog that was the session's
+  last act and was never answered; and every session it proposed on its own initiative whose card nobody started or
+  dismissed, until the card runs out after seven days. A card counts as taken up by a later `start_session` with its
+  `proposal_id`, by `dismiss_task` with its `task_id`, by the app's record of the proposing session, which lists it as
+  started, dismissed or expired, or by a session whose record says it was started from it.
+- The app's one-line summary of the session's last turn, when it says the session is blocked on the person, said
+  last and in its own words (the person's answer, below).
+
+The look puts such a worktree under WAITS FOR YOU, with a line under the session for each reason ("waits for you:
+unread in Claude Desktop's sidebar", "waits for you: its last message asks: ...", "waits for you: it proposed a session
+you have not started: "...", until 14 December at 12:04"), and an offline session's line says to take it up, not to
+archive it. prune lists such a worktree as not safe with that reason first, and never says to archive the session,
+because archiving is the person's word that its work is finished. A session whose worktree is already gone and that
+waits is named apart from the ones to archive. A session at work is not asked: the app shows no mark while a turn
+runs, and what it last asked has been answered.
+
+**Why the transcript is read now.** The first entry about the crew read only a transcript folder's listing; a later one
+added the title line, "never the conversation". The person's words above, passed on by the session that heard them, ask
+for what only the transcript holds: the question a session left and the sessions it proposed. So the look reads a
+transcript's end, about one megabyte, for its last message, and scans the whole file only for the lines that name
+`start_session` or `dismiss_task`, parsing those alone. Nothing else of a transcript is kept: the question, and each
+proposal's title, id and time, in the repository's git folder (`transcripts.json`), keyed by the file's size and time of
+writing, so that an unchanged transcript is not read again. `crew.waitsFromTranscripts: false` reads none; `PRIVACY.md`
+says the same.
+
+**Why the app's Local Storage.** The record of a session holds when the person last opened it and when its last turn
+ended, and "ended after the last opening" matched the sidebar's unread mark for 46 of 48 sessions. It was wrong for
+two: one whose turn ended while the person was looking at it (shown read), and one the person had marked unread by
+hand. The mark itself is only in the app's Local Storage, a LevelDB folder whose tables Snappy compresses. Python's
+standard library reads neither format, so the module holds a reader of both, about 150 lines, that looks for the one
+key. A file it cannot read, such as a log the app is writing at that moment, says nothing either way; the look then
+counts no session as unread rather than guessing. Read on the first user's machine, the key gave the same sessions as
+the app's own list of its sessions, in 0.2 seconds.
+
+**What was measured.** The 31 transcripts of the first user's repository that the look lists, 721 MB together, took 2.2
+seconds to read the first time and 2 milliseconds after, from what was kept. In that repository the look then put 13
+worktrees under WAITS FOR YOU: #193 with its question and the unread mark, #93's session with the app's mark that it
+needs the person's answer, and eleven unread. By then the person had started #213 from #202's card, so #202 no longer
+waited for its proposal; it was listed as unread, because the person had written in it again that morning.
+
+**Not chosen.** Copying the app's own rule for "needs input": every session it marked so had `standingAsk` or was unread
+with a "blocked" summary of its last turn, but #193 was both and the app showed it as unread. So the mark is read from
+`standingAsk` alone, and unread is said as unread. Reading a heading of the last message, such as "Worth a decision", as
+a question for the person: in the repository's state when this was built it would have added nothing that the other
+signals did not already catch, and a list of words is a guess that a session's own question does better.
+
+**The app's summary of the last turn, the person's answer.** Claude Desktop writes a one-line summary of each session's
+last turn (`postTurnSummary`), and when it says the session is blocked on the person (`status_category` "blocked") it
+says what the person must do (`needs_action`). Put to the person with what it would add that day and the case on each
+side, the answer was "Yes, add it" (2026-12-08). For it: two real waits that no other signal caught, Release 0.14.0,
+which waited for the person to click Yes on an administrator prompt, and #199, which waited for a BIOS update; saying
+one line too many costs a line, while saying too little cost the person a hunt through the sidebar. Against it: a model
+writes the summary from the reply, nothing clears it when the matter is settled elsewhere, four sessions ended with the
+same reminder, "waiting on you: #94, #85 and #95 v2", and would each say it, one was a side chat from 24 November, and
+the app itself shows such a session as idle once the person has opened it. So the summary counts, in its own words and
+named as the app's summary, said last, because it is the least firm signal, and only when nothing firmer says what the
+session asked: the question of its last message, one the hook after a reply recorded, and its dialog come first, and
+with the app's mark that it needs an answer the summary's words complete that one line. A summary of an earlier turn
+than the last (`postTurnSummaryFor` other than `lastAssistantUuid`) is not read. It is read from the record of the
+session each look, like the marks, and never kept. Not checked: how soon the app writes a new summary after the person
+answers elsewhere, and the app's own rule for its mark "needs input".
+
+**Left for later**, each a concrete piece of work this round does not hold:
+
+1. The hook at a session's start says that other sessions are at work; it does not say that one of them waits for
+   the person. The look and prune do. Saying it there would need the hook to read the app's Local Storage within its
+   budget.
+2. A session whose transcript lies in another repository's project folder, because it was started there and works
+   here by path, is not read for its last message or its proposals.
+3. Sessions whose summaries say the same words, such as the four that ended with "waiting on you: #94, #85 and #95
+   v2", each say them under their own worktree. The look could say such words once, under ACROSS THE WORKTREES, with
+   the sessions that say them.
