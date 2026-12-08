@@ -66,9 +66,24 @@ function nothingToSayBeforeEdit(text) {
   }
 }
 
+// Whether a file in a temporary place lies inside a git repository there, such as a test's scratch repository under
+// /tmp: its markdown is that repository's, not a note Claude keeps for itself. path and inside are in the same form,
+// inside being the place's folder with a separator at its end.
+function insideRepository(path, inside) {
+  for (let folder = dirname(path); (folder + sep).startsWith(inside) && folder + sep !== inside; folder = dirname(folder)) {
+    if (existsSync(join(folder, ".git"))) {
+      return true;
+    }
+    if (dirname(folder) === folder) {
+      break;
+    }
+  }
+  return false;
+}
+
 // Whether the copy after a Write or an Edit has nothing to keep, told from the hook's JSON alone: no absolute file
-// path, a file that is not markdown, or one outside Claude Code's plans folder and the system's temp folder. Python
-// checks the same again, and also leaves out a file inside a git repository there.
+// path, a file that is not markdown, one outside Claude Code's plans folder and the system's temp folder, or one
+// inside a git repository there. Python checks the same again.
 function nothingToKeep(text) {
   let path;
   try {
@@ -97,8 +112,9 @@ function nothingToKeep(text) {
   for (const place of places.filter(Boolean)) {
     for (const root of forms(place)) {
       const inside = root.endsWith(sep) ? root : root + sep;
-      if (file.some((f) => f.startsWith(inside))) {
-        return false;
+      const match = file.find((f) => f.startsWith(inside));
+      if (match) {
+        return insideRepository(match, inside);
       }
     }
   }

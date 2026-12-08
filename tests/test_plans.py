@@ -248,7 +248,12 @@ class PlansLauncherTests(ScratchRepo):
     @unittest.skipIf(PYTHON_BESIDE_NODE, "python sits in node's own folder here, so a PATH without it cannot be made")
     def test_an_edit_of_any_other_file_never_starts_python(self):
         outside = os.path.join(self.root, "outside", "note.md")
-        paths = [os.path.join(self.repo, "README.md"), os.path.join(self.temp, "output.txt"), "relative.md"]
+        in_a_repository = os.path.join(self.temp, "a-scratch-repo")
+        os.makedirs(os.path.join(in_a_repository, "docs"))
+        git(in_a_repository, "init", "-q")
+        # The scratch repository's README is under /tmp on Linux, a temp place there, as this one is on every system.
+        paths = [os.path.join(self.repo, "README.md"), os.path.join(in_a_repository, "docs", "notes.md"),
+                 os.path.join(self.temp, "output.txt"), "relative.md"]
         if os.name == "nt" or not os.path.realpath(outside).startswith("/tmp/"):
             paths.append(outside)
         for path in paths:
