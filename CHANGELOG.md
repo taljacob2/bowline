@@ -4,7 +4,14 @@ Every version names the date its facts were last checked against the Claude Code
 bowline measures against are Claude Code's, not bowline's. When a limit moves, `plugin/defaults.json` and
 `plugin/docs/facts.md` change together and the entry here says which.
 
-## Unreleased
+## 0.23.0 (2026-12-08)
+
+Every plan Claude shows, and the markdown Claude writes for itself, kept where Claude Code's cleanup never reaches;
+bowline's hooks kept within their time limits, with a record of their own time; and the crew's measuring of the
+worktrees made lighter on a spinning disk. New: the command `bowline plans` with three hooks (before and after
+ExitPlanMode, after Write and Edit) and the settings under `plans`; the command `bowline hooks` and the setting
+`hookTimes.record`. No Claude Code limit moved; `docs/facts.md` adds what was read and observed about plan files,
+the cleanup, the hooks on ExitPlanMode and the scratchpad.
 
 - **Every plan Claude shows, and the notes Claude writes for itself, are kept for good.** Claude Code writes a plan
   to `~/.claude/plans`, overwrites it with the session's next plan, and deletes it after `cleanupPeriodDays` (30 by

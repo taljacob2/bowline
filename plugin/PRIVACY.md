@@ -2,7 +2,7 @@
 
 This page says what the bowline plugin reads, writes and sends, for anyone who installs it. It applies from bowline
 0.6.2 on; what the crew reads and writes was added in 0.10.0, its check before an edit in 0.11.0, and the record of
-the hooks' own time in the version after 0.22.2.
+the hooks' own time and the copies of plans and notes in 0.23.0.
 
 ## Who is behind bowline, and what they receive
 
@@ -59,7 +59,7 @@ Nothing else bowline does reaches the network.
   it is, to take that question back.
 - Before an edit that Claude makes with the Edit, Write or NotebookEdit tool: the path of the file, from the hook's
   input, to say whether another worktree of the repository holds that file. Never the file's content or the edit.
-- From the version after 0.22.2, the plans Claude shows you through ExitPlanMode, which Claude Code gives the hook;
+- From 0.23.0, the plans Claude shows you through ExitPlanMode, which Claude Code gives the hook;
   after Claude writes a markdown file with Write or Edit, the file's path, and the file itself only when it is
   markdown in the system's temp folder or in Claude Code's plans folder and outside any git repository; and, when you
   or Claude run `bowline plans rescue`, the lines of the transcripts in Claude Code's project folders that name the
