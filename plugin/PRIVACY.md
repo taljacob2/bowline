@@ -3,7 +3,7 @@
 This page says what the bowline plugin reads, writes and sends, for anyone who installs it. It applies from bowline
 0.6.2 on; what the crew reads and writes was added in 0.10.0, its check before an edit in 0.11.0, and the record of
 the hooks' own time and the copies of plans and notes in 0.23.0, and what the crew reads to say which sessions wait
-for you in 0.24.0; what `bowline cost` reads comes with the next version.
+for you in 0.24.0; the same at a session's start, and what `bowline cost` reads, in 0.25.0.
 
 ## Who is behind bowline, and what they receive
 
@@ -59,7 +59,7 @@ Nothing else bowline does reaches the network.
   each proposal's title, id and time, in the repository's git folder (`transcripts.json`), so that a transcript that
   has not changed is not read again; nothing of it is sent. Of the app's record and its Local Storage bowline keeps
   nothing. `crew.waitsFromTranscripts: false` reads no transcript, and `crew.desktop: false` nothing of the app.
-- From the next version, the same at a session's start, to name in one line for Claude the sessions that wait for
+- From 0.25.0, the same at a session's start, to name in one line for Claude the sessions that wait for
   you, with the questions the hook after a reply recorded and the list of Claude Code's sessions the last `bowline
   crew` kept; a transcript the last look did not keep is read only in the first three seconds. And when a session's
   transcript is not in the project folder of its own folder, the names of Claude Code's other project folders, to
@@ -82,7 +82,7 @@ Nothing else bowline does reaches the network.
   markdown in the system's temp folder or in Claude Code's plans folder and outside any git repository; and, when you
   or Claude run `bowline plans rescue`, the lines of the transcripts in Claude Code's project folders that name the
   ExitPlanMode tool or a plan file, and the plan files those lines name.
-- From the next version, when you or Claude run `bowline cost`: the transcripts in Claude Code's project folders
+- From 0.25.0, when you or Claude run `bowline cost`: the transcripts in Claude Code's project folders
   for the repository, the main checkout's and every worktree's with their subagents'; with `--all`, those of every
   project on your machine. Of a transcript it reads the lines that hold a request, a compaction's mark or the
   session's title, and takes from them only numbers and names: each request's time, model, effort and token counts,

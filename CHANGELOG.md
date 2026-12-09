@@ -4,7 +4,14 @@ Every version names the date its facts were last checked against the Claude Code
 bowline measures against are Claude Code's, not bowline's. When a limit moves, `plugin/defaults.json` and
 `plugin/docs/facts.md` change together and the entry here says which.
 
-## Unreleased
+## 0.25.0 (2026-12-09)
+
+`bowline cost` says what your sessions spent and on what, from the transcripts Claude Code keeps on your machine: by
+kind of token, by model and effort, by week and by session, with every session of that time listed when asked. And
+the crew says once a summary that several sessions share, names the sessions that wait for you in the line at a
+session's start, and finds a transcript kept under another folder's project folder. New: the command `bowline cost`
+and the settings under `cost`. No Claude Code limit moved; `docs/facts.md` adds six rows, on the prompt cache, what
+a transcript records of a request and Anthropic's list prices, read on 2026-12-09.
 
 - **`bowline cost` says what the sessions spent, and on what.** The person asked whether a smarter model for plans
   and a cheaper one for the steps between them would save use without losing quality. Nothing could answer it,
