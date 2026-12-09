@@ -1,7 +1,8 @@
 """What Claude Code's sessions spent, and on what: every request of a repository's sessions, read from their
 transcripts and weighed by the kind of token it used.
 
-    python -I scripts/bowline.py cost [--days <n> | --from <date> [--to <date>]] [--all] [--repo <path>] [--json]
+    python -I scripts/bowline.py cost [--days <n> | --from <date> [--to <date>]] [--all] [--sessions]
+                                      [--repo <path>] [--json]
 
 Why. A session's use is mostly not what it writes. Every request sends the whole conversation again, and Claude Code's
 prompt cache makes that cheap, not free: what the cache holds is read at a small price, what it does not hold is
@@ -12,7 +13,9 @@ every other word the models wrote. One session of five weeks, whose median reque
 56% of it all. None of that could be seen before it was counted, and the question that started the count, whether a
 cheaper model for the mechanical steps would save anything, has no answer without it (plugin/docs/decisions.md,
 2026-12-09). So this report says where the use went: by kind, by model and effort, by how much each request carried,
-by what was written into the cache a second time and why, by week, and by the sessions that weighed most.
+by what was written into the cache a second time and why, by week, and by the sessions that weighed most; with
+--sessions by every session of that time, the heaviest first, so that what any one of them spent can be looked up
+afterwards.
 
 What is read. The transcripts in Claude Code's project folders for this repository, the main checkout's and every
 worktree's, removed worktrees' too, and their subagents' (--all: every project on this machine). Of a transcript only
@@ -20,7 +23,7 @@ the lines that hold a request, a compaction's mark or the session's title are re
 taken from them: of each request its time, its model, its effort, its token counts (input, cache read, cache written
 for five minutes and for an hour, output, thinking), whether it ran in fast mode, whether a subagent made it, how it
 ended, and how long its text and its tool calls' arguments are, which splits its output between the two; and the
-session's title, to name the sessions that weighed most. Never a prompt, a reply, a tool's input or its result.
+session's title, to name the sessions. Never a prompt, a reply, a tool's input or its result.
 Nothing is kept and nothing is sent.
 
 A request is counted once: a message fills several lines of a transcript, and a session that carries another
@@ -65,7 +68,8 @@ SHORT_PAUSE_SECONDS = 300
 # A request whose prompt is under this share of the one before it follows a compaction, also where no mark of one
 # stands between them in the transcript.
 SHRUNK_SHARE = 0.6
-# How many sessions, models with their efforts, and with --all repositories, the report names before it sums the rest.
+# How many sessions, models with their efforts, and with --all repositories, the report names before it sums the rest;
+# --sessions names every session.
 SESSIONS_SHOWN = 5
 MODELS_SHOWN = 10
 REPOSITORIES_SHOWN = 10
@@ -329,8 +333,9 @@ def share_of(part, total):
     return part / total if total else 0.0
 
 
-def summarize(reading, chosen, scope, folders=(), now=None):
-    """The report as a dict: what --json prints, and what the printed report is drawn from."""
+def summarize(reading, chosen, scope, folders=(), now=None, every=False):
+    """The report as a dict: what --json prints, and what the printed report is drawn from. With every set it
+    holds every session of the window, not only the ones that weighed most."""
     requests = reading.order
     places = {folder["name"]: folder["words"] for folder in folders}
     rewrite_tokens = whole(chosen.get("rewriteTokens")) or 20000
@@ -455,20 +460,25 @@ def summarize(reading, chosen, scope, folders=(), now=None):
 
     sessions = {}
     for request in requests:
-        entry = sessions.setdefault((request["project"], request["session"]), {"requests": 0, "weight": 0.0, "prompts": [],
-                                                                               "first": request["at"], "last": request["at"]})
+        entry = sessions.setdefault((request["project"], request["session"]), {
+            "requests": 0, "weight": 0.0, "prompts": [], "notWeighed": 0, "first": request["at"], "last": request["at"]})
         entry["requests"] += 1
         entry["weight"] += weight(request)
+        entry["notWeighed"] += id(request) not in weights
         entry["first"], entry["last"] = min(entry["first"], request["at"]), max(entry["last"], request["at"])
         if not request["subagent"]:
             entry["prompts"].append(prompt_of(request))
-    heaviest = sorted(sessions.items(), key=lambda item: (-item[1]["weight"], item[0]))[:SESSIONS_SHOWN]
-    summary["heaviest"] = [{"project": project, "place": places.get(project, project), "session": session,
-                            "title": reading.titles.get((project, session)),
-                            "from": day(entry["first"]), "to": day(entry["last"]), "requests": entry["requests"],
-                            "median": int(statistics.median(entry["prompts"])) if entry["prompts"] else None,
-                            "weight": round(entry["weight"], 2), "share": round(share_of(entry["weight"], total), 4)}
-                           for (project, session), entry in heaviest if entry["weight"] > 0]
+    ranked = [{"project": project, "place": places.get(project, project), "session": session,
+               "title": reading.titles.get((project, session)),
+               "from": day(entry["first"]), "to": day(entry["last"]), "requests": entry["requests"],
+               "median": int(statistics.median(entry["prompts"])) if entry["prompts"] else None,
+               "weight": round(entry["weight"], 2), "share": round(share_of(entry["weight"], total), 4),
+               "notWeighed": entry["notWeighed"]}
+              for (project, session), entry in sorted(sessions.items(), key=lambda item: (-item[1]["weight"], item[0]))]
+    summary["heaviest"] = [entry for entry in ranked if entry["weight"] > 0][:SESSIONS_SHOWN]
+    if every:
+        # Every session, a subagent's requests under its session's: one whose model has no price is listed too.
+        summary["everySession"] = ranked
     return summary
 
 
@@ -518,6 +528,18 @@ def amount(tokens):
 def model_words(entry):
     words = entry["model"] + (f" at {entry['effort']}" if entry["effort"] else ", effort not recorded")
     return ("subagents: " if entry["subagent"] else "") + words
+
+
+def session_lines(entry):
+    """One session as the report names it: its weight and its share, its title, when it ran and where."""
+    name = f'"{entry["title"]}"' if entry["title"] else f"session {entry['session'][:8]}"
+    when = entry["from"] if entry["from"] == entry["to"] else f"{entry['from']} to {entry['to']}"
+    carried = f", median request {amount(entry['median'])}" if entry["median"] is not None else ""
+    left = f", {entry['notWeighed']:,} of them not weighed" if entry.get("notWeighed") else ""
+    return [f"  {money(entry['weight']):>11}{percent(entry['share']):>5}  {name}",
+            f"                    {when}, {entry['requests']:,} "
+            f"{'request' if entry['requests'] == 1 else 'requests'}{left}{carried}",
+            f"                    in {entry['place']}"]
 
 
 def report(summary):
@@ -603,16 +625,17 @@ def report(summary):
         for entry in summary["weeks"]:
             out.append(f"  the week of {entry['week']:<36}{entry['requests']:>9,} requests{money(entry['weight']):>13}")
 
-    if summary["heaviest"]:
+    listed = summary.get("everySession")
+    if listed:
+        out += ["", "EVERY SESSION, THE HEAVIEST FIRST"]
+        for entry in listed:
+            out += session_lines(entry)
+    elif summary["heaviest"]:
         out += ["", "THE SESSIONS THAT WEIGHED MOST"]
         for entry in summary["heaviest"]:
-            name = f'"{entry["title"]}"' if entry["title"] else f"session {entry['session'][:8]}"
-            when = entry["from"] if entry["from"] == entry["to"] else f"{entry['from']} to {entry['to']}"
-            carried = f", median request {amount(entry['median'])}" if entry["median"] is not None else ""
-            out.append(f"  {money(entry['weight']):>11}{percent(entry['share']):>5}  {name}")
-            out.append(f"                    {when}, {entry['requests']:,} "
-                       f"{'request' if entry['requests'] == 1 else 'requests'}{carried}")
-            out.append(f"                    in {entry['place']}")
+            out += session_lines(entry)
+        if summary["sessions"] > len(summary["heaviest"]):
+            out.append("  --sessions lists every session of that time.")
 
     if summary.get("repositories"):
         out += ["", "BY REPOSITORY, each by the name of its project folder"]
@@ -646,6 +669,8 @@ def main(argv=None):
     parser.add_argument("--from", dest="since", type=a_date, metavar="DATE", help="read from this day on, such as 2026-10-01")
     parser.add_argument("--to", dest="until", type=a_date, metavar="DATE", help="read up to the end of this day; with --from")
     parser.add_argument("--all", action="store_true", help="every project on this machine, not this repository's alone")
+    parser.add_argument("--sessions", action="store_true", help="every session of that time, the heaviest first, not "
+                        "only the ones that weighed most")
     parser.add_argument("--repo", help="a path inside the repository (default: the current folder)")
     parser.add_argument("--json", action="store_true", help="print what the report is drawn from, as JSON")
     options = parser.parse_args(argv)
@@ -665,7 +690,7 @@ def main(argv=None):
         since, until = now - max(1, days) * 86400, now
     folders = project_folders(common.main_checkout(start), options.all)
     reading = read(folders, since, until)
-    summary = summarize(reading, chosen, "machine" if options.all else "repository", folders, now)
+    summary = summarize(reading, chosen, "machine" if options.all else "repository", folders, now, options.sessions)
     if options.all:
         by_repository(summary, reading, folders, chosen)
     if options.json:

@@ -2474,6 +2474,16 @@ about their own machine, in numbers only, with no skill of its own.
 - Output whose thinking the transcript did not count apart (1,916 requests, nearly all from August) is said as that,
   never as no thinking.
 
+**Every session, added the same day.** The person asked: "is the cost meter also monitoring each sessions cost? so
+we cluld retroactively see?" Nothing is monitored: Claude Code writes each request's counts into the session's
+transcript, and the report reads them afterwards, as far back as the transcripts are kept (`cleanupPeriodDays` in
+Claude Code's settings). But the report named only the five sessions that weighed most. Asked "Shall I add a list
+of every session to `bowline cost`, and commit the note with it?", the person answered "ok". So `--sessions` lists
+every session of the stretch read, the heaviest first, each as the five were already said: its weight and share,
+its title, its days, its requests with its subagents', what its own requests carried at the median, and where it
+ran. `--json` then holds them as `everySession`. A session whose model has no price is listed too, and each
+session says how many of its requests were not weighed. The flag's name and the list's form are Claude's choices.
+
 **Not chosen.**
 
 - Changing the model inside a session, by `opusplan`, by a skill's `model`, or by words from bowline that tell Claude
@@ -2514,8 +2524,32 @@ tool call may change the model that an Agent call names. The tool was run on Win
 3. **Say what a session's first request is made of.** 81,000 tokens before any conversation, read again at every
    request, were 9% of the weight. Claude Code's `/context` shows the parts for one session; bowline could say which
    plugins' skills and which connectors a repository's sessions never used.
+   (2026-12-09: measured, not built, after the person answered "ok" to "shall I look at what those 81,000 tokens at
+   a session's start are made of?". A transcript written by Claude Code 2.1.319 or later keeps a record of each
+   request: the system prompt, every tool's definition and the first messages. 146 sessions on the first user's
+   machine hold one. Their sizes in characters were turned into tokens by a fit over those sessions, a token being
+   about 2.6 characters of a tool's definition and 3.3 of text; counted so, a session's parts miss its real count by
+   1.4% at the median. The 19 sessions the desktop app began from 2026-12-04 to 2026-12-09 carried 85,816 tokens in
+   their first request at the median. Claude Code itself brought 46% of it: its own tools' definitions 28%, its
+   system prompt 13%, its lists of built-in skills and of agents 5%. The desktop app brought 32%: its browser's
+   tools 11%, its artifacts' tools 9%, and the rest in smaller parts. Plugins and the skills that come with the
+   person's account brought 9%, of which bowline's nine skills were 1.9%, about 1,600 tokens. The repository's
+   instructions and the memory index were 4%, the connectors of the person's account 2%, and the first message, the
+   session's context and the hooks' lines 4%; what bowline's start hook adds was not sized apart from those. Held
+   against the 104,081 tool calls of the 130 days: what was never called once, two plugins' skills, one plugin's
+   server, three connectors and two of the app's own tool sets, is about 5,300 tokens, 6% of a first request, so
+   about half a percent of the weight. The app's browser, called in 15 of the 136 sessions that called any tool,
+   is another 11% of a first request, about 1% of the weight, and the app has a switch for it. Claude's reading,
+   which is not the person's decision: this is a small lever, because four fifths of a first request is Claude Code
+   and the app, which a person cannot trim; a report about it is not worth building into bowline, and bowline's own
+   part is under 2%. Not checked: the skills the person typed as a command, since only Claude's calls through the
+   Skill tool were counted; and the sessions written before 2.1.319, which keep no such record. Left out: the 19
+   trial sessions of those days in scratch folders, which loaded 16 tools and carried 38,000 tokens at the median.)
 4. **The effort.** 92% of the weight ran at `xhigh`. A change of effort keeps the cache on the current models, so a
    lower one can be tried inside a session, but what it does to the work can be priced only by a trial on the
    person's own work. bowline sets no effort and tells no session to change it.
 5. **What the report does not say.** The thinking by its place in a turn, what the advisor was consulted for, and
    the weight by tool (in the scratch script Bash came first, then Write and Edit) are not in `bowline cost`.
+6. **One session alone.** `--sessions` lists every session with its weight, but the report's other parts, by kind,
+   by model, what was written again and why, are still said for the whole stretch. A report on one session, chosen
+   by its title or its id, was left out when the list was built: nobody has asked for it.

@@ -13,8 +13,10 @@ bowline measures against are Claude Code's, not bowline's. When a limit moves, `
   reading the conversation again from the prompt cache, writing into the cache, thinking, tool calls, text to you.
   It says the same by model and effort with the subagents apart, how much a request carried, what was written into
   the cache a second time and why (a pause of over an hour, a compaction, a change of model or of effort), by week,
-  and which sessions weighed most. A week of this repository by default; `--days`, `--from` and `--to`, `--all` for
-  every project on the machine, `--json`. It takes numbers and names only, never a prompt or a reply, and keeps
+  and which sessions weighed most; `--sessions` lists every session of that time, the heaviest first, so what any
+  one session spent can be looked up afterwards, as far back as Claude Code keeps its transcripts (30 days, unless
+  `cleanupPeriodDays` says otherwise). A week of this repository by default; `--days`, `--from` and `--to`, `--all`
+  for every project on the machine, `--json`. It takes numbers and names only, never a prompt or a reply, and keeps
   nothing. On the first user's machine, over 130 days, 80% of the weight was carrying the conversation and 20% what
   the models thought and wrote, and the 22 changes of model inside a session each wrote about 355,000 tokens into
   the cache again, as the documentation says they must: so bowline changes no model and no effort

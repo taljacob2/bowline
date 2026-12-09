@@ -2,8 +2,8 @@
 by kind at the list prices and counted once, though its message fills several lines and a copied session holds it too;
 nothing of the conversation is printed or kept; a subagent's requests count as a subagent's, under its session; a
 model without a price is counted and named; what was written into the cache again is told by its cause; the window,
-the repository's own sessions and --all; thinking that was not recorded is never said to be none; and the command is
-bowline's."""
+the repository's own sessions and --all; every session listed when asked; thinking that was not recorded is never
+said to be none; and the command is bowline's."""
 
 import contextlib
 import datetime
@@ -115,7 +115,8 @@ class CostTests(ScratchRepo):
                                                 tool={"command": "echo " + secret}), result])
         before = sorted(os.path.join(base, name) for base, _, names in os.walk(self.root) for name in names
                         if ".git" not in base.split(os.sep))
-        for said in (self.cost(), self.cost("--json"), self.cost("--all")):
+        for said in (self.cost(), self.cost("--json"), self.cost("--all"), self.cost("--sessions"),
+                     self.cost("--sessions", "--json")):
             self.assertNotIn(secret, said)
         after = sorted(os.path.join(base, name) for base, _, names in os.walk(self.root) for name in names
                        if ".git" not in base.split(os.sep))
@@ -257,6 +258,42 @@ class CostTests(ScratchRepo):
         self.assertIn("what Claude Code's sessions on this machine spent", said)
         self.assertIn("BY REPOSITORY", said)
         self.assertIn(f"in {self.project}, the worktree quiet-otter-1a2b3c", said)
+
+    def test_every_session_is_listed_when_asked(self):
+        for index in range(7):
+            lines = [request("msg_%d" % index, self.now - HOUR, read=(index + 1) * 1000000)]
+            if index == 6:
+                lines.insert(0, {"type": "custom-title", "customTitle": "The heaviest", "sessionId": "s6"})
+            self.transcript("s%d" % index, lines)
+        self.transcript("agent-a1", [request("msg_7", self.now - HOUR, read=500000, sidechain=True)], under="s0")
+        self.transcript("unpriced", [request("msg_8", self.now - HOUR, model="claude-next-9", read=1000000)])
+        summary = self.summary()
+        self.assertEqual(summary["sessions"], 8)
+        self.assertEqual([entry["session"] for entry in summary["heaviest"]], ["s6", "s5", "s4", "s3", "s2"])
+        self.assertNotIn("everySession", summary, "the whole list is given when it is asked for")
+        said = self.cost()
+        self.assertIn("THE SESSIONS THAT WEIGHED MOST", said)
+        self.assertIn("\n  --sessions lists every session of that time.", said)
+        self.assertNotIn("session s1", said)
+        # Every session, the heaviest first: Claude Opus 5.5 reads a million tokens from the cache for 0.20 dollars,
+        # so the sessions weigh 1.40 down to 0.20, and the lightest 0.10 more for its subagent's request.
+        listed = self.summary("--sessions")["everySession"]
+        self.assertEqual([entry["session"] for entry in listed], ["s6", "s5", "s4", "s3", "s2", "s1", "s0", "unpriced"])
+        self.assertEqual([(entry["weight"], entry["requests"], entry["notWeighed"], entry["median"]) for entry in listed[-3:]],
+                         [(0.4, 1, 0, 2000000), (0.3, 2, 0, 1000000), (0.0, 1, 1, 1000000)])
+        self.assertEqual(round(sum(entry["weight"] for entry in listed), 2), summary["weight"])
+        self.assertEqual(self.summary("--sessions")["heaviest"], summary["heaviest"])
+        said = self.cost("--sessions")
+        self.assertIn("EVERY SESSION, THE HEAVIEST FIRST", said)
+        self.assertNotIn("THE SESSIONS THAT WEIGHED MOST", said)
+        self.assertNotIn("--sessions lists", said)
+        self.assertRegex(said, r'\$1\.40 +25%  "The heaviest"')
+        self.assertRegex(said, r"\$0\.30 +5%  session s0\n +\S+, 2 requests, median request 1\.0M\n +in the main checkout")
+        self.assertRegex(said, r"\$0\.00 +0%  session unpriced\n +\S+, 1 request, 1 of them not weighed, median request")
+
+    def test_one_session_or_five_say_nothing_of_a_longer_list(self):
+        self.transcript("one", [request("msg_1", self.now - HOUR, read=1000000)])
+        self.assertNotIn("--sessions", self.cost())
 
     def test_thinking_that_was_not_recorded_is_never_said_to_be_none(self):
         self.transcript("one", [request("msg_1", self.now - HOUR, read=1000, output=1000, text="words", details=False)])

@@ -88,8 +88,8 @@ Nothing else bowline does reaches the network.
   session's title, and takes from them only numbers and names: each request's time, model, effort and token counts,
   whether it ran in fast mode, whether a subagent made it, how it ended, and how many characters its text and its
   tool calls' arguments are. Never a prompt, a reply, a tool's input or its result. It prints the report, with the
-  titles of the sessions that weighed most and the names of the project folders, and keeps nothing; nothing of it is
-  sent.
+  titles of the sessions that weighed most, or with `--sessions` of every session of that time, and the names of the
+  project folders, and keeps nothing; nothing of it is sent.
 
 ## What bowline writes
 
