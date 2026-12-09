@@ -166,6 +166,47 @@
     "scratchMaxBytes": "The largest markdown file kept as a note, in bytes; a larger one is not copied, because a note that size is output, not something Claude wrote to think with.",
     "stateDays": "How long bowline remembers, per session, which plans it kept and where each note's copy is, so that a plan shown twice is kept once and an approval marks the plan it follows. In Claude Code's configuration folder, bowline/plans; a session that kept nothing for this many days is forgotten."
   },
+  "cost": {
+    "days": 7,
+    "pricesReadOn": "2026-12-09",
+    "cacheWrite5m": 1.25,
+    "cacheWrite1h": 2,
+    "rewriteTokens": 20000,
+    "longPromptTokens": 200000,
+    "prices": {
+      "claude-fable-5-2": {"input": 8, "output": 40, "cacheRead": 0.2, "fast": 2},
+      "claude-mythos-5-2": {"input": 8, "output": 40, "cacheRead": 0.2, "fast": 2},
+      "claude-fable-5-1": {"input": 10, "output": 50, "cacheRead": 0.25},
+      "claude-mythos-5-1": {"input": 10, "output": 50, "cacheRead": 0.25},
+      "claude-fable-5": {"input": 10, "output": 50, "cacheRead": 1},
+      "claude-mythos-5": {"input": 10, "output": 50, "cacheRead": 1},
+      "claude-opus-5-5": {"input": 4, "output": 20, "cacheRead": 0.2, "fast": 2},
+      "claude-opus-5": {"input": 5, "output": 25, "cacheRead": 0.5, "fast": 2},
+      "claude-opus-4-8": {"input": 5, "output": 25, "cacheRead": 0.5},
+      "claude-opus-4-7": {"input": 5, "output": 25, "cacheRead": 0.5},
+      "claude-opus-4-6": {"input": 5, "output": 25, "cacheRead": 0.5},
+      "claude-opus-4-5": {"input": 5, "output": 25, "cacheRead": 0.5},
+      "claude-opus-4-1": {"input": 15, "output": 75, "cacheRead": 1.5},
+      "claude-opus-4": {"input": 15, "output": 75, "cacheRead": 1.5},
+      "claude-sonnet-5-5": {"input": 2, "output": 10, "cacheRead": 0.1},
+      "claude-sonnet-5": {"input": 2, "output": 10, "cacheRead": 0.2},
+      "claude-sonnet-4-6": {"input": 3, "output": 15, "cacheRead": 0.3},
+      "claude-sonnet-4-5": {"input": 3, "output": 15, "cacheRead": 0.3},
+      "claude-sonnet-4": {"input": 3, "output": 15, "cacheRead": 0.3},
+      "claude-haiku-5-5": {"input": 0.1, "output": 0.5, "cacheRead": 0.01,
+                           "large": {"over": 100000, "input": 0.5, "output": 2.5, "cacheRead": 0.05}},
+      "claude-haiku-4-5": {"input": 1, "output": 5, "cacheRead": 0.1}
+    }
+  },
+  "costWhy": {
+    "days": "How far back bowline cost reads when no window is given. A week is the stretch a subscription plan counts its weekly limit over, so a week's report can be laid beside the plan's own percentage. Claude Code deletes transcripts older than cleanupPeriodDays, 30 by default, so a longer window reads only what is left.",
+    "pricesReadOn": "The day the prices below were read from Anthropic's pricing page, https://platform.claude.com/docs/en/about-claude/pricing.md. The report prints it, because a price that moved since then changes every share.",
+    "cacheWrite5m": "A cache write that lasts five minutes costs 1.25 times the model's input price (the pricing page). Claude Code asks for five minutes for a subagent's requests, and for a session's own with an API key or on usage credits (prompt-caching.md). A write whose lifetime the transcript does not record is weighed as this one, the cheaper.",
+    "cacheWrite1h": "A cache write that lasts an hour costs 2 times the model's input price (the pricing page). Claude Code asks for the hour for a session's main conversation on a subscription plan, within the plan's included usage (prompt-caching.md).",
+    "rewriteTokens": "A request that wrote at least this many tokens into the cache, and read under half of what the request before it carried, counts as having written the conversation again. An ordinary step writes what the last step added, a tool's result and a reply, which is rarely this much; the first two changes of model that were measured wrote 166,000 and 312,000.",
+    "longPromptTokens": "The report says what reading beyond this many tokens of a request weighed. 200,000 is the smaller of Claude Code's two context windows and the size from which its compaction while idle acts (facts.md), so what lies beyond it is what a session on the smaller window would never have carried.",
+    "prices": "Dollars per million tokens for each model, named by its id without a date, a version or a provider's prefix: input, output, and cacheRead for a cache hit. large holds the prices of a request whose prompt is over that many tokens, which the page states for Claude Haiku 5.5 alone; fast is what a request in fast mode pays times every price, 2 for the four models the page prices in fast mode. These are a weight, not a bill: on a subscription plan nobody pays them, and they only show which part of the use is large. A model the table does not name is counted and left out of the weights, and the report names it; a repository's .claude/bowline.json adds it, or corrects a price that moved."
+  },
   "outsidePaths": [
     "scratchpad['`\\\\/]",
     "AppData",

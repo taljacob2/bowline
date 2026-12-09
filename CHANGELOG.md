@@ -6,6 +6,20 @@ bowline measures against are Claude Code's, not bowline's. When a limit moves, `
 
 ## Unreleased
 
+- **`bowline cost` says what the sessions spent, and on what.** The person asked whether a smarter model for plans
+  and a cheaper one for the steps between them would save use without losing quality. Nothing could answer it,
+  because nothing said where the use goes. `bowline cost` reads the transcripts Claude Code keeps on your machine
+  and weighs every request by the kind of token it used, at Anthropic's list prices (`cost.prices`, read 2026-12-09):
+  reading the conversation again from the prompt cache, writing into the cache, thinking, tool calls, text to you.
+  It says the same by model and effort with the subagents apart, how much a request carried, what was written into
+  the cache a second time and why (a pause of over an hour, a compaction, a change of model or of effort), by week,
+  and which sessions weighed most. A week of this repository by default; `--days`, `--from` and `--to`, `--all` for
+  every project on the machine, `--json`. It takes numbers and names only, never a prompt or a reply, and keeps
+  nothing. On the first user's machine, over 130 days, 80% of the weight was carrying the conversation and 20% what
+  the models thought and wrote, and the 22 changes of model inside a session each wrote about 355,000 tokens into
+  the cache again, as the documentation says they must: so bowline changes no model and no effort
+  (`plugin/docs/decisions.md`, 2026-12-09). `plugin/docs/facts.md` has six new rows, on the prompt cache, what a
+  transcript records of a request and the prices; its facts were read on 2026-12-09.
 - **A summary several sessions share is said once.** On 2026-12-08 four sessions in the first user's repository
   ended with the same summary in Claude Desktop, "waiting on you: #94, #85 and #95 v2", and the look said it under
   each of their four worktrees, one matter read as four. Now such words are said once, under ACROSS THE WORKTREES,

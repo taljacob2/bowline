@@ -2378,3 +2378,144 @@ answers elsewhere, and the app's own rule for its mark "needs input".
    that the summary counts and the matter is not settled for any of them until it is settled; prune still gives each
    worktree its reason whole, because a reason not to remove a worktree must stand on its own. Only the app's summary is
    folded: a question of a session's own is its own, even when another session asks the same.)
+
+## 2026-12-09: what the sessions spent is counted, before anything about models or effort is changed
+
+**The question.** The person asked whether bowline could "use higher effort and smarter models for doing plans or
+messages etc. and switch to a executor less smart less effort model for the execution", in the background, so that
+bowline and they could both "fire and forget", in order "to save tokens that are being spend without optimization"
+and to "optimize the billing usage without compromising on any of results". They doubted it in the same message: "is
+that even possible? since the messaging and thoughts are occuring during the tasks themselves."
+
+**What was read.** Claude Code's page on the prompt cache and Anthropic's pricing page, both word for word on
+2026-12-09; the rows of `facts.md` quote them. Through a subagent, so as its report and not word for word, Claude
+Code's pages on models, subagents, skills, hooks and the advisor. Anthropic's guidance for those who build on its
+API, as the `claude-api` skill of Claude Code 2.1.335 holds it (`shared/cost-optimization.md`). And this repository's
+records: `decisions find` for "tokens cost", "transcript usage", "price dollars", "cache read" and "context size"
+found no entry, so nothing about models, effort or cost had been decided here.
+
+**What the documentation settles.** A session cannot change its model without paying for its whole conversation
+again: "Each model has its own cache. Switching with `/model` means the next request reads the entire conversation
+history with no cache hits, even though the content is identical." The setting made for this very idea, `opusplan`,
+"resolves to Opus during plan mode and Sonnet during execution, so each plan-mode toggle is a model switch and starts
+a fresh cache". A change of effort is different: it "keeps the cache on Fable 5.1 and later, Opus 5.5, Sonnet 5.5,
+and Haiku 5.5". A subagent "starts its own conversation" and "warms a cache of its own", so it can run on another
+model without touching its parent's cache. From the subagent's report: no hook can set a session's model or its
+effort, a plugin may ship agents that name a `model` and an `effort`, and Claude Code has an experimental advisor, a
+second model that the working model may consult.
+
+**What was measured.** On the first user's machine, whose Claude Code is set to keep its transcripts, the 130 days to
+2026-12-09 hold 73,890 requests, from 170 sessions and 284 subagent runs. Weighed at list prices, which a subscription
+plan does not charge and which only show what is large:
+
+- Reading the conversation again from the cache was 53% of the weight, and writing into the cache 28%. Thinking was
+  7%, the arguments of tool calls (commands, and the contents of files written out) 11%, and the text written to the
+  person 1%.
+- A session's request carried 395,000 tokens at the median, and one in ten over 803,000. Reading what lay beyond the
+  first 200,000 tokens of a request was 27% of everything. A session's first request, before any conversation,
+  carried 81,000 at the median, and reading that much again at every request was 9%.
+- One session that ran for five weeks, whose median request carried 538,000 tokens, was 56% of everything. In
+  October, one of the two months the person named, it was 83% of the month; the month's median request carried
+  548,000 tokens, and reading beyond the first 200,000 was 34% of the month.
+- 538 requests found no cache and wrote the conversation into it again: 200 after a pause of over an hour (65.6
+  million tokens), 283 after a compaction (17.4 million) and 22 after a change of model (7.8 million, about 355,000
+  each). Of 4 changes of effort, 3 kept the cache.
+- 92% of the weight ran at the effort `xhigh`: Claude Opus 5.5 at `xhigh` was 54% in the sessions and 8% in their
+  subagents, and Claude Fable 5.1 at `xhigh` 22%.
+
+A scratch script that is not kept, run before the tool existed and before a request that stands in two transcripts
+was counted once, said three things the tool does not say. Of the thinking, 9% fell in a turn's first request, 2% in
+the message that ended the turn, and 89% in the requests between, the ones that end in a tool call: the person's
+doubt, measured. Replayed with every request's own tokens at Claude Sonnet 5.5's prices, the sessions weighed 58% less
+wholly on that model. And with the smarter model kept for a turn's first request and its last message and the cheaper
+one for the requests between, they weighed 20% less when both models' caches were taken to stay warm through every
+switch, and 86% more when every switch found its cache cold. A replay takes the cheaper model to use the same tokens
+and to do the same work, and neither was tried.
+
+**The answer to the question, which is Claude's and not the person's.** Do not change the model inside a session. The
+documentation says that each change reads the whole conversation with no cache. The 22 changes that did happen each
+wrote about 355,000 tokens again. The replay gains a fifth only if two caches stay warm, which was not checked, and
+loses heavily if they do not. And the requests between a plan and a message hold nine tenths of the thinking, so a
+cheaper model there is a cheaper model for most of the thinking, which is not "without compromising". What a cheaper
+model for the mechanical steps would lower is also the small part: all that the models thought and wrote is 20% of
+the weight, and carrying the conversation is 80%. What can lower the use without a weaker model in the session lies on
+that other side: how much every request carries, how often the cache is lost, and bulky steps given to a subagent that
+has a small conversation of its own. None of it could be weighed before it was counted.
+
+**The decision.** Asked "Shall I build the measuring report into bowline first, as a tool that reads the
+transcripts?", the person answered "Yes, build it" (2026-12-09). That is all the person decided. Told that the first
+measurement had covered one repository in a light month, they named October and November as the months to read: "you
+can take a look there". The numbers above are the tool's, and hold those months.
+
+**What was built**, each choice Claude's, after the nearest case bowline has, `bowline hooks`: a report a person runs
+about their own machine, in numbers only, with no skill of its own.
+
+- `bowline cost` reads the transcripts in Claude Code's project folders for the repository, the main checkout's and
+  every worktree's with their subagents', for the last week, the stretch a subscription plan counts its weekly limit
+  over. `--days`, or `--from` with `--to`, gives another stretch; `--all` reads every project on the machine and adds
+  a table by repository; `--json` gives the same as data.
+- It is named `cost` and not `tokens`, because in bowline a token is what the gate refuses in a commit.
+- It weighs each kind of token at its list price (`cost.prices`, with the day they were read), because a count of
+  tokens says little: a cache hit costs a fortieth to a tenth of plain input, and output five times plain input. The
+  report says at its head that on a subscription plan this is not what one pays. A model the table does not name is
+  counted, left out of the weights and named, never weighed as its neighbour.
+- Of a transcript it takes numbers and names only: a request's time, model, effort and token counts, whether a
+  subagent made it, how it ended, the lengths of its text and of its tool calls' arguments, the mark of a compaction,
+  and the session's title. Never a prompt, a reply, a tool's input or its result, and a test holds it to that. It
+  keeps nothing. `PRIVACY.md` says the same.
+- A request is counted once: a message fills several lines of a transcript, and a session that carries another
+  session's conversation on holds that session's requests too (2,741 of them on that machine).
+- A request counts as having written the conversation into the cache again when it wrote at least 20,000 tokens and
+  read under half of what the request before it carried (`cost.rewriteTokens`). Its cause is the first of these that
+  holds: the model changed; a compaction's mark stands before it, or its prompt is under 60% of the one before; over
+  an hour had passed; the effort changed; over five minutes had passed. On that machine 26 of the 538 had none.
+- What a request carries before any conversation is taken from the first request of each session that began inside
+  the stretch read; a session that began earlier, or was copied from another, shows no such request.
+- Output whose thinking the transcript did not count apart (1,916 requests, nearly all from August) is said as that,
+  never as no thinking.
+
+**Not chosen.**
+
+- Changing the model inside a session, by `opusplan`, by a skill's `model`, or by words from bowline that tell Claude
+  to switch: for the reasons above.
+- The advisor. There the cheaper model writes every message and every tool call and consults the smarter one, the
+  opposite of what the person asked to keep ("won't compromise on the smartness and plans and session messaging
+  smartly and collaboration"). Anthropic's guidance says of its own benchmark that "the flagship pairing landed about
+  on the executor model's own effort curve". Not tried here.
+- A count of tokens without weights, or a share of the plan's limit: how a subscription plan weighs a cache hit
+  against output is not published, so bowline cannot say what part of a limit a request took.
+- A record written as the requests are made: a hook is given no usage, and the transcripts already hold every
+  request.
+- What another model or another effort would have weighed: the replays above rest on what was not tried, so the tool
+  prints only what happened.
+
+**Not checked.** How a subscription plan weighs each kind of token against its limits. Whether two models' caches
+both stay warm while a session alternates between them. Whether a cheaper model for the steps, or a lower effort,
+keeps the quality of the person's work: that needs a trial in paid sessions. Why 200 pauses of over an hour each
+wrote a whole conversation again, when Claude Code summarizes a quiet conversation of 200,000 tokens after about an
+hour (`idleCompaction`, `facts.md`): which versions and which sessions that applies to was not read. What the 81,000
+tokens of a session's first request are made of, and what bowline's own hooks add to them. Whether a hook before a
+tool call may change the model that an Agent call names. The tool was run on Windows only.
+
+**Left for later**, each open, and none decided by the person:
+
+1. **Say when a conversation has grown expensive to carry.** Reading beyond the first 200,000 tokens of a request was
+   27% of the weight, and a pause of over an hour wrote 328,000 tokens again on average. The doctor, or the hook
+   before a prompt, could say how much the session now carries and what its next step weighs, and name what the
+   repository already offers: the state written to memory before a round closes, and a fresh session at a finished
+   item (`conventions.md`). Against it: a fresh session knows less than the conversation it replaces, and a
+   compaction keeps a summary and not the conversation, so this trades against the person's "won't lose any bit of
+   smartness". It is the person's call, and the hook would have to read the session's last usage within its time.
+2. **A subagent for bulky, self-contained steps, shipped by the plugin.** A subagent has a cache of its own and may
+   name a cheaper model and a lower effort; most of the saving would come from its small conversation, because what
+   it reads never enters the session's. Anthropic's guidance for such a step: "Skip when the deciding model needs the
+   intermediate context to judge well". What comes back is a summary, which can lose what the session needed. Not
+   measured: on that machine subagents were 12% of the weight, and 95% of that ran on the smartest models at `xhigh`.
+3. **Say what a session's first request is made of.** 81,000 tokens before any conversation, read again at every
+   request, were 9% of the weight. Claude Code's `/context` shows the parts for one session; bowline could say which
+   plugins' skills and which connectors a repository's sessions never used.
+4. **The effort.** 92% of the weight ran at `xhigh`. A change of effort keeps the cache on the current models, so a
+   lower one can be tried inside a session, but what it does to the work can be priced only by a trial on the
+   person's own work. bowline sets no effort and tells no session to change it.
+5. **What the report does not say.** The thinking by its place in a turn, what the advisor was consulted for, and
+   the weight by tool (in the scratch script Bash came first, then Write and Edit) are not in `bowline cost`.

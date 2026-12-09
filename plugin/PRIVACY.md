@@ -3,7 +3,7 @@
 This page says what the bowline plugin reads, writes and sends, for anyone who installs it. It applies from bowline
 0.6.2 on; what the crew reads and writes was added in 0.10.0, its check before an edit in 0.11.0, and the record of
 the hooks' own time and the copies of plans and notes in 0.23.0, and what the crew reads to say which sessions wait
-for you in 0.24.0.
+for you in 0.24.0; what `bowline cost` reads comes with the next version.
 
 ## Who is behind bowline, and what they receive
 
@@ -82,6 +82,14 @@ Nothing else bowline does reaches the network.
   markdown in the system's temp folder or in Claude Code's plans folder and outside any git repository; and, when you
   or Claude run `bowline plans rescue`, the lines of the transcripts in Claude Code's project folders that name the
   ExitPlanMode tool or a plan file, and the plan files those lines name.
+- From the next version, when you or Claude run `bowline cost`: the transcripts in Claude Code's project folders
+  for the repository, the main checkout's and every worktree's with their subagents'; with `--all`, those of every
+  project on your machine. Of a transcript it reads the lines that hold a request, a compaction's mark or the
+  session's title, and takes from them only numbers and names: each request's time, model, effort and token counts,
+  whether it ran in fast mode, whether a subagent made it, how it ended, and how many characters its text and its
+  tool calls' arguments are. Never a prompt, a reply, a tool's input or its result. It prints the report, with the
+  titles of the sessions that weighed most and the names of the project folders, and keeps nothing; nothing of it is
+  sent.
 
 ## What bowline writes
 
