@@ -21,7 +21,10 @@ jobs:
           - os: macos-latest
             python: "3.8"
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    # The limit is there to stop a hang, not to time the tests. On the Windows runner a passing job takes 7 to 9
+    # minutes, and in December 2026 a slower runner was cut off at 10 minutes five times with no test failed, so
+    # the limit is twice that. Linux takes about 2 minutes and macOS 3 to 5.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
