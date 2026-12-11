@@ -4,7 +4,12 @@ Every version names the date its facts were last checked against the Claude Code
 bowline measures against are Claude Code's, not bowline's. When a limit moves, `plugin/defaults.json` and
 `plugin/docs/facts.md` change together and the entry here says which.
 
-## Unreleased
+## 0.25.1 (2026-12-11)
+
+The hooks keep to their time limits on Windows too, and one that still runs long says what it has before Claude Code
+would cancel it. `/bowline:curate-memory` trims one long note without sorting the whole memory. No command, hook or
+setting is new, and no Claude Code limit moved; `docs/facts.md` adds one row, observed: what stopping git does on
+Windows.
 
 - **One long memory note is trimmed without sorting the whole memory.** The doctor's warning about a note that names
   many commits points to `/bowline:curate-memory`, and that skill knew only the whole sort: every note read, a table,
@@ -24,9 +29,6 @@ bowline measures against are Claude Code's, not bowline's. When a limit moves, `
   - A run still at work two seconds before its limit gets a line in the record of the hooks' own time, with the part
     of its work it was in. Until now a cancelled run left none. `bowline hooks` counts them.
   - Lines of hooks that end at the same moment no longer mix in that record on Windows.
-
-  No setting is new, and no Claude Code limit moved. `docs/facts.md` adds one row, observed: what stopping git does on
-  Windows.
 
 The tests and the CI workflow changed too. This part changes only `tests/` and `.github/`, nothing in the plugin.
 

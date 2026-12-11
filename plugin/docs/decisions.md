@@ -2731,7 +2731,9 @@ installed in some other way as well, and needs far more code; such a git is stil
 **Who chose.** The person chose to fix the three things. The session chose how: the 2 seconds before the limit, that
 only the doctor's hooks end themselves, and that the limits and budgets of 2026-12-05 and 2026-12-06 stay. The longest
 wait of the hook before a prompt for the crew's lock since then was 0.6 seconds, against the 2 it may take. The person
-was told that the session would keep those numbers, and has not ruled on any of them.
+was told that the session would keep those numbers, and has not ruled on any of them. Asked with the checks, and with
+what is not proven, whether to push this to main and release it as 0.25.1, or to push without a release, the person
+answered "Yes, release 0.25.1" (2026-12-11).
 
 **What was checked.** Thirteen tests on scratch repositories (`tests/test_hook_last_moment.py`), and on 0.25.0's scripts
 all thirteen fail. Not checked: a Git for Windows on an ARM machine, whose folder is taken from its installer's layout;
