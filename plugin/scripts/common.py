@@ -173,8 +173,11 @@ class last_words:
         return False
 
 
-# Where Git for Windows keeps the real git, from the folder it is installed in, by the kind of machine.
-REAL_GIT = ("mingw64", "clangarm64", "mingw32")
+# Where Git for Windows keeps the real git, from the folder it is installed in: ucrt64 since its 2.56.0, mingw64 before,
+# clangarm64 on an ARM machine and mingw32 on a 32-bit one. ucrt64 comes first, because Git for Windows can leave a
+# program at the old place that only starts the new one. It promises that cmd/git.exe alone stays where it is, so the
+# folder may change again: git is then started as it was before, and hooktimes.LastMoment still ends the hook in time.
+REAL_GIT = ("ucrt64", "clangarm64", "mingw64", "mingw32")
 _GIT_FOUND = {}
 
 

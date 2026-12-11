@@ -156,8 +156,8 @@ class BudgetHoldsTests(HookCase):
         found = shutil.which("git")
         tops = [os.path.dirname(os.path.dirname(found)), os.path.dirname(os.path.dirname(os.path.dirname(found)))]
         starter = next((folder for top in tops for folder in (os.path.join(top, "cmd"), os.path.join(top, "bin"))
-                        if os.path.isfile(os.path.join(folder, "git.exe")) and os.path.basename(top).lower() not in
-                        ("mingw64", "mingw32", "clangarm64")), None)
+                        if os.path.isfile(os.path.join(folder, "git.exe"))
+                        and os.path.basename(top).lower() not in common.REAL_GIT), None)
         if starter is None:
             self.skipTest("this git is not Git for Windows' own installation")
         # git cat-file --batch waits for its standard input, which stays open here longer than the budget.
@@ -170,6 +170,21 @@ class BudgetHoldsTests(HookCase):
             process.wait(6)
         out, _ = process.communicate()                                           # closes the standard input at last
         self.assertLess(float(out), 4, "the budget of one second ended the wait for git")
+
+    @unittest.skipUnless(os.name == "nt", "only Git for Windows starts git through a small program of its own")
+    def test_the_real_git_is_found_where_each_git_for_windows_keeps_it(self):
+        # Git for Windows 2.56.0 moved it from mingw64 to ucrt64; CI's machine had that one, the first user's had not.
+        layouts = [(["mingw64"], "mingw64"), (["ucrt64"], "ucrt64"), (["mingw64", "ucrt64"], "ucrt64"),
+                   (["clangarm64"], "clangarm64"), (["elsewhere"], None)]
+        for number, (folders, expected) in enumerate(layouts):
+            top = os.path.join(self.root, f"Git {number}")
+            for folder in ["cmd"] + [os.path.join(name, "bin") for name in folders]:
+                write(os.path.join(top, folder, "git.exe"), "")
+            with mock.patch.dict(os.environ, {"PATH": os.path.join(top, "cmd")}):
+                self.assertEqual(common.git_program(), "git", "without a budget, the one on the PATH")
+                real = os.path.join(top, expected, "bin", "git.exe") if expected else "git"
+                with common.budget(60, time.monotonic()):
+                    self.assertEqual(common.git_program(), real)
 
     def test_a_prompt_ends_the_look_into_the_worktrees_at_its_budget(self):
         for number in range(6):

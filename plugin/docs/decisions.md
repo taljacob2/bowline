@@ -2703,7 +2703,11 @@ cancelled run left no line in the record, so `bowline hooks` showed no trouble w
   (`common.git_program`), so the timeout stops what reads the disk. It is also one process less for each question: 10
   ms against 19 here. Only runs with a budget do this, because they only read: a person's command, and whatever
   commits or pushes, keeps the git on the PATH, since the small program also prepares what git's own hooks and ssh may
-  need.
+  need. The folder's name depends on the version: Git for Windows 2.56.0 moved the real git from `mingw64` to
+  `ucrt64`. The measured machine has 2.35.1, so the first commit of this round knew only the old name, and CI's Windows
+  machine, which has 2.56.1, failed the test before 0.25.1 was tagged. Its release notes promise that `cmd/git.exe`
+  alone stays where it is. Should the folder move again, git is started as before, the last moment below still ends
+  the hook, and the same test fails on CI.
 - **A budget is looked at inside the slow parts.** The look into the worktrees before a prompt runs within the hook's
   5 seconds and ends between two worktrees. A transcript is left in its middle when the 3 seconds are over; it then
   says nothing, as one that was never begun, and the app's own marks still name the session. A start that ends early
@@ -2735,10 +2739,11 @@ was told that the session would keep those numbers, and has not ruled on any of 
 what is not proven, whether to push this to main and release it as 0.25.1, or to push without a release, the person
 answered "Yes, release 0.25.1" (2026-12-11).
 
-**What was checked.** Thirteen tests on scratch repositories (`tests/test_hook_last_moment.py`), and on 0.25.0's scripts
-all thirteen fail. Not checked: a Git for Windows on an ARM machine, whose folder is taken from its installer's layout;
-and whether this prevents the next cancellation before a prompt, since the four left no trace of their cause. The next
-late line will say.
+**What was checked.** Fourteen tests on scratch repositories (`tests/test_hook_last_moment.py`). Thirteen fail on
+0.25.0's scripts, and the one about where each Git for Windows keeps the real git fails on this round's first commit.
+Not checked: a Git for Windows on an ARM machine, whose folder is taken from its installer's layout; and whether this
+prevents the next cancellation before a prompt, since the four left no trace of their cause. The next late line will
+say.
 
 **Left for later**, each a concrete piece of work this round does not hold:
 
