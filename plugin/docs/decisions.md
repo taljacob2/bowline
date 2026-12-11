@@ -2815,7 +2815,10 @@ slower at the median in three of the four. Keeping the rules' text or sizes betw
 together already gives. A longer budget, for the reason of 2026-12-05.
 
 **Who chose.** The person chose to have it found and fixed. The session chose the one second, the eight files and what
-was taken out; the person has not ruled on them.
+was taken out; the person has not ruled on them. Asked whether to push this round to main alone or also to release it
+as 0.25.2, a fix only, the person answered "go with 2, push and release it as 0.25.2" (2026-12-11), typed in the
+session that started this one, which passed the words on; asked again in this session, as a session's report cannot
+approve a push, they answered "yes, push and release it as 0.25.2" (2026-12-12).
 
 **What was checked.** Six tests on scratch repositories (`tests/test_start_reads.py`); on 0.25.1's scripts four fail,
 two of them because what they set or call does not exist there, and the other two hold what must stay: a quick start says every file with one listing, and a reading past the budget ends

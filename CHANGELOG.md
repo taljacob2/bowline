@@ -4,7 +4,11 @@ Every version names the date its facts were last checked against the Claude Code
 bowline measures against are Claude Code's, not bowline's. When a limit moves, `plugin/defaults.json` and
 `plugin/docs/facts.md` change together and the entry here says which.
 
-## Unreleased
+## 0.25.2 (2026-12-12)
+
+A session's start keeps to its ten seconds on a cold or busy disk, where it was always cut short: it gives the walk
+of the checkout one second, and reads the rules, skills and CLAUDE.md files eight at a time. No command, hook or
+setting is new, and no Claude Code limit moved; `docs/facts.md` is unchanged.
 
 - **A session's start no longer waits for a walk of the whole checkout.** With nothing of it in memory, on a USB hard
   disk, that walk took 51.5 of the 57 seconds a start needed in a repository of 4,039 files, and the start may take
