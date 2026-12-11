@@ -4,6 +4,19 @@ Every version names the date its facts were last checked against the Claude Code
 bowline measures against are Claude Code's, not bowline's. When a limit moves, `plugin/defaults.json` and
 `plugin/docs/facts.md` change together and the entry here says which.
 
+## Unreleased
+
+- **A session's start no longer waits for a walk of the whole checkout.** With nothing of it in memory, on a USB hard
+  disk, that walk took 51.5 of the 57 seconds a start needed in a repository of 4,039 files, and the start may take
+  ten, so it was always cut short there. It now gives the walk one second and then lists the files from git's index,
+  with new files only among the root CLAUDE.md files, the rules and the skills; a new CLAUDE.md deeper down that is not
+  in git yet is said after the first reply instead. Where the walk is quick, nothing changes.
+- **Rules, skills and CLAUDE.md files are read eight at a time.** The 29 rules of that repository took up to 9.6
+  seconds one by one and 0.4 together. Nine cold starts with both changes took 2.0 to 11.4 seconds and seven of them
+  finished; of five without them, none did.
+- **A hook whose standard input nobody closes no longer stops.** On Windows every git it started waited for that input
+  until the hook's time was over.
+
 ## 0.25.1 (2026-12-11)
 
 The hooks keep to their time limits on Windows too, and one that still runs long says what it has before Claude Code

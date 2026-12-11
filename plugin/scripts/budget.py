@@ -15,8 +15,10 @@ Exit codes: 0 within budget, 1 something is over (each problem printed), 2 the s
 """
 
 import argparse
+import concurrent.futures
 import os
 import re
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -82,6 +84,53 @@ def own_listing(root, config):
     return sorted(set(files))
 
 
+# How long a session's start waits for the full listing of a repository's files, which walks the whole working tree for
+# the ones git does not track. With the folders in memory the walk takes hundredths of a second. Cold on a USB hard disk
+# it took 51.5 of the 57 seconds of a start in a repository of 4,039 files, and the start may take ten.
+WALK_SECONDS = 1
+
+
+def start_listing(root, config):
+    """The listing for a session's start, in a git repository: the full one (common.listed_files) when it is had within
+    WALK_SECONDS. Otherwise every file git tracks, from its index, with the files it does not track only where a
+    session's own instructions stand: the root CLAUDE.md files, the rules and the skills; cold on the disk above, that
+    took 0.4 to 3.7 seconds. What it then leaves out, a CLAUDE.md deeper down that nobody added to git yet, is found by
+    the check after the first reply, which lists every file and says what the start did not."""
+    def listed(*words, limit=None):
+        result = subprocess.run([common.git_program(), "-C", root, *words], stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=common.timeout_for(limit))
+        return {path for path in result.stdout.decode("utf-8", "replace").split("\0") if path}
+
+    with common.part("listing"):
+        try:
+            return sorted(listed("ls-files", "-z", "--cached", "--others", "--exclude-standard", limit=WALK_SECONDS))
+        except subprocess.TimeoutExpired:
+            common.timed_out()                              # the hook's own budget: OutOfTime, as everywhere
+        rules_dir, skills_dirs = instruction_folders(root, config)
+        places = [path.strip("/") for path in [*common.ROOT_CLAUDE_MD, rules_dir, *skills_dirs]]
+        places = [path for path in places if path and not os.path.isabs(path) and ".." not in path.split("/")]
+        try:
+            return sorted(listed("ls-files", "-z", "--cached")
+                          | listed("--literal-pathspecs", "ls-files", "-z", "--others", "--exclude-standard", "--", *places))
+        except subprocess.TimeoutExpired:
+            raise common.OutOfTime()
+
+
+# How many instruction files are read at a time. Each is a small file in a place of its own on the disk, so one after
+# the other each waits out the disk's queue anew: cold on a USB hard disk, the 29 rules of one repository took 9.6
+# seconds one by one and 0.4 eight at a time, and 9.0 and 1.4 with two other programs reading that disk.
+READS_AT_ONCE = 8
+
+
+def read_together(paths):
+    """Reads files READS_AT_ONCE at a time and returns {path: a future}, each done. A future's result() is the text, or
+    raises what the reading did: OSError for a file that cannot be read, common.OutOfTime past a hook's budget."""
+    if not paths:
+        return {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(READS_AT_ONCE, len(paths))) as pool:
+        return {path: pool.submit(common.read_text, path) for path in paths}
+
+
 def measure(root, config, files=None):
     """Measures the instruction files and returns (findings, facts) where facts hold the sizes for the doctor, and the
     listing it measured as facts["files"], for the next caller in the same run. files is a listing to measure instead
@@ -93,11 +142,15 @@ def measure(root, config, files=None):
     if files is None:
         files = common.listed_files(root)    # one listing for every pattern below: one git call per repository
     facts = {"claudeMd": [], "rules": [], "areas": {}, "unscoped": 0, "skills": [], "files": files}
+    # Claude Code loads files named exactly CLAUDE.md; a template or a note named like one is not read.
+    claude_files = [path for path in common.matching(files, "*CLAUDE.md") if os.path.basename(path) == "CLAUDE.md"]
+    rule_files = [path for path in common.matching(files, rules_dir + "/*") if path.endswith(".md")]
+    skill_files = sorted({path for folder in skills_dirs for path in common.matching(files, folder + "/*")
+                          if path.endswith("SKILL.md")})
+    texts = read_together([os.path.join(root, path) for path in dict.fromkeys(claude_files + rule_files + skill_files)])
 
-    for path in common.matching(files, "*CLAUDE.md"):
-        if os.path.basename(path) != "CLAUDE.md":
-            continue        # Claude Code loads files named exactly CLAUDE.md; a template or a note named like one is not read
-        text = common.read_text(os.path.join(root, path))
+    for path in claude_files:
+        text = texts[os.path.join(root, path)].result()
         lines = common.count_lines(text)
         facts["claudeMd"].append((path, lines, len(text)))
         if lines >= limits["claudeMdLines"]:
@@ -110,10 +163,8 @@ def measure(root, config, files=None):
                 "problem", f"{path} names a path outside the repository.", config["outsidePathsWhy"],
                 "Replace the pointer with one every contributor can follow, or remove it."))
 
-    for path in common.matching(files, rules_dir + "/*"):
-        if not path.endswith(".md"):
-            continue
-        text = common.read_text(os.path.join(root, path))
+    for path in rule_files:
+        text = texts[os.path.join(root, path)].result()
         lines = common.count_lines(text)
         chars = len(text)
         globs = paths_of(text)
@@ -144,13 +195,8 @@ def measure(root, config, files=None):
             "problem", f"the unscoped rules load {facts['unscoped']:,} characters in every session; the limit is under {limits['unscopedChars']:,}.",
             config["limitsWhy"]["unscopedChars"], "Give a rule a paths: list when it concerns one part of the code."))
 
-    skill_paths = []
-    for folder in skills_dirs:
-        skill_paths += common.matching(files, folder.replace("\\", "/") + "/*")
-    for path in sorted(set(skill_paths)):
-        if not path.endswith("SKILL.md"):
-            continue
-        text = common.read_text(os.path.join(root, path))
+    for path in skill_files:
+        text = texts[os.path.join(root, path)].result()
         lines = common.count_lines(text)
         facts["skills"].append((path, lines))
         if lines >= limits["skillLines"]:

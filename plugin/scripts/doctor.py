@@ -306,10 +306,10 @@ def layout_findings(root):
 WORKERS = 8
 
 
-def measure_one(root):
+def measure_one(root, starting=False):
     """One repository of a folder: its configuration, findings and sizes, ready to be labelled."""
     config = common.load_config(root)
-    findings, facts = repository_findings(root, config)
+    findings, facts = repository_findings(root, config, starting=starting)
     return config, findings, facts
 
 
@@ -321,9 +321,12 @@ class Survey:
     WORKERS at a time; on_part is called with each part in order as soon as it and every one before it are done, and
     on_progress with (done, total) as each completes. folder_only measures the folder itself and no repository. quick
     is for a hook: a folder that is not a repository is measured by budget.own_listing, not by a walk of all of it.
-    links False leaves out the warning about a link inside a worktree, for a caller that found those first."""
+    links False leaves out the warning about a link inside a worktree, for a caller that found those first. starting is
+    for the hook at a session's start: each repository's files are listed by budget.start_listing, which gives up a slow
+    walk."""
 
-    def __init__(self, start, no_memory, folder_only=False, on_part=None, on_progress=None, quick=False, links=True):
+    def __init__(self, start, no_memory, folder_only=False, on_part=None, on_progress=None, quick=False, links=True,
+                 starting=False):
         self.workspace, self.roots = common.roots_for(start)
         self.parts, self.findings = [], None
         self.folder_only = folder_only
@@ -332,7 +335,7 @@ class Survey:
         if self.workspace is None:
             root = self.roots[0]
             config = common.load_config(root)
-            findings, facts = repository_findings(root, config, links)
+            findings, facts = repository_findings(root, config, links, starting)
             if not no_memory:
                 findings += memory_findings(root, config)
             self.findings = findings
@@ -363,7 +366,7 @@ class Survey:
                         on_progress(done[0], total)
 
             with concurrent.futures.ThreadPoolExecutor(max_workers=min(WORKERS, total)) as pool:
-                futures = [pool.submit(measure_one, root) for root in self.roots]
+                futures = [pool.submit(measure_one, root, starting) for root in self.roots]
                 for future in futures:
                     future.add_done_callback(measured)
                 for root, future in zip(self.roots, futures):
@@ -379,11 +382,11 @@ class Survey:
         return [f for f in self.findings or [] if f.level in ("problem", "warning")]
 
 
-def repository_findings(root, config, links=True):
+def repository_findings(root, config, links=True, starting=False):
     """One repository's findings, in the doctor's order, and the sizes measured on the way. In a repository bowline
     leaves untouched, each finding is a note that says so and what the person can do instead, because a fix bowline may
     not make is not theirs to make either, and the line at a session's start should not repeat it every time."""
-    budget_findings, facts = budget.measure(root, config)
+    budget_findings, facts = budget.measure(root, config, budget.start_listing(root, config) if starting else None)
     if not common.writes_allowed(root):
         findings = claude_md_findings(root, config, facts) + budget_findings + root_claude_md_findings(root, facts)
         for finding in findings:
@@ -731,7 +734,7 @@ def work_out_start(options, workspace, roots, start):
             pass
     try:
         with common.part("survey"):
-            return Survey(options.repo, options.no_memory, quick=True, links=bool(workspace)).urgent()
+            return Survey(options.repo, options.no_memory, quick=True, links=bool(workspace), starting=True).urgent()
     except common.OutOfTime:
         return None
 

@@ -2749,5 +2749,82 @@ say.
 
 1. A run cancelled before Python begins leaves no line. Once on 2026-12-07 Python took 9.5 seconds to start.
 2. The hook at a session's start opens every instruction file again at each start. The session in
-   `survey-spinning-disk` found it and took it up on 2026-12-11.
+   `survey-spinning-disk` found it and took it up on 2026-12-11. (Done in the next entry.)
 3. What makes the machine busy, the second item of 2026-12-05: to be read from the late lines, with the person.
+
+## 2026-12-11: what a session's start reads
+
+**The question.** The record of the hooks' own time showed the hook at a session's start out of its 10 seconds in 17 of
+57 starts since 0.25.0, against 1 of 20 in the two and a half days before it. Told so, and that the line about the
+sessions that wait for the person, new in 0.25.0, was the likely cause and not proven, the person answered "yes, find
+out why and fix it here" (2026-12-11). The entry above, begun the same day in another session, makes a hook keep to its
+time. This one is about why the time was needed.
+
+**What was measured.** The line was not the cause. On a quiet machine it takes 0.2 to 0.4 seconds, and 0.8 when no
+transcript's facts are kept. Of the 18 starts that ran out since 2026-12-07, the largest share went to work no part of
+the record named in 7, to the line about other sessions in 5, to the line about the waiting ones in 3, to the
+survey of the instructions in 2 and to the links in 1. What they share is a disk that is cold or busy. The whole hook
+was then run without a budget in safe-simulator (4,039 files, on the USB hard disk of the entry of 2026-12-06), after
+16 GB read from another disk had emptied the file cache:
+
+- It took 57 seconds, 51.5 of them in one `git ls-files --cached --others --exclude-standard`, which walks the whole
+  working tree for files git does not track. Warm, the same command took 0.03 seconds and the hook 0.7. So a cold start
+  there could never finish.
+- The sentence about looking a decision up opened all 29 rules, one after another, because it stops at the first that
+  has the section and that repository has none. Seen at 6.8, 9.6 and 9.0 seconds, and once at 1.0; read eight at a
+  time, 0.4 and 1.4. It was not a part of its own in the record, and is likely most of the time that had no name.
+
+Another fault came out on the way. When nobody closes the hook's standard input, the thread that reads it goes on
+waiting, and on Windows every git that inherits that input waits with it: a start in an empty repository took 10.1
+seconds and was cut short, against 0.4. Most recorded starts are quick, so Claude Code seems to close it as a rule;
+whether this ever happened in a real session is not known.
+
+**The decision.**
+
+- **A start gives the full listing one second** (`budget.WALK_SECONDS`). When that is not enough it takes the files git
+  tracks from the index, and the untracked ones only where a session's own instructions stand: the root CLAUDE.md
+  files, the rules and the skills (`budget.start_listing`). A new CLAUDE.md deeper down that nobody added to git is
+  then said by the check after the first reply, which lists everything and says what the start did not. Where the walk
+  is quick, which is nearly always, a start says what it said before.
+- **Instruction files are read eight at a time** (`budget.read_together`), by the sentence about decisions and by the
+  survey. The entry of 2026-12-06 chose two at a time for the worktrees, whose `git status` each walks a whole tree;
+  these are single small files. A reading that the budget stops still ends the hook's work there, so a file left
+  unread never counts as a repository without the rule.
+- **The sentence is a part of its own in the record** ("sentence").
+- **A git that bowline's shared helper starts gets no standard input** (`common.run_git`, `common.repo_root`), nor do
+  the three calls of `decisions.py`. Every other module already did this.
+
+**Measured with it**, cold, under the hook's own budget, the version of the entry above and this one in turns, then
+this one again beside the trial below:
+
+| | Finished | Seconds |
+|---|---|---|
+| Before, safe-simulator three times, bowline twice | 0 of 5 | 10.0 to 10.4, cut short |
+| After, safe-simulator five times, bowline four | 7 of 9 | 2.0 to 9.3; the two cut short 11.0 and 11.4 |
+
+In the two that were cut short the disk was busy with something else: a small git command in a third repository took
+up to 2.8 and 3.5 seconds beside them, against 0.1 to 1.2 beside the seven that finished. That command, which stands for another
+session's git, was no slower beside the new start than beside the old: 0.04 to 0.08 seconds at the median in the seven
+that finished, against 0.04 to 0.21.
+
+**Not chosen.** Leaving the walk out of every start: three tests showed what it would cost, a new CLAUDE.md said one
+reply later in every repository, to save time only on a cold disk. Looking into eight worktrees at a time for the links
+and for the line about other sessions, the two largest steps left: built, measured in four pairs and taken out. It
+saved 0.2 to 1.0 seconds, both starts of the last pair were cut short all the same, and the git command beside it was
+slower at the median in three of the four. Keeping the rules' text or sizes between starts: a record more to keep true, for what reading
+together already gives. A longer budget, for the reason of 2026-12-05.
+
+**Who chose.** The person chose to have it found and fixed. The session chose the one second, the eight files and what
+was taken out; the person has not ruled on them.
+
+**What was checked.** Six tests on scratch repositories (`tests/test_start_reads.py`); on 0.25.1's scripts four fail,
+two of them because what they set or call does not exist there, and the other two hold what must stay: a quick start says every file with one listing, and a reading past the budget ends
+the work. `tests/measure_start.py` is the tool the cold starts were timed with, kept for the next time. Not checked: the
+hook in a live session; Linux and macOS, beyond the tests in CI; a solid-state disk, cold.
+
+**Left for later**, each a concrete piece of work this round does not hold:
+
+1. A cold start still takes most of its ten seconds, in the line about other sessions and the links, which look into
+   every worktree. Both repositories had 19 that day; fewer should make it shorter.
+2. The check after a reply still walks the whole tree, and ran out of its 10 seconds in 11 of 242 replies over four days.
+   It says nothing then, and the next reply measures again.

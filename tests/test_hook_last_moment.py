@@ -160,8 +160,9 @@ class BudgetHoldsTests(HookCase):
                         and os.path.basename(top).lower() not in common.REAL_GIT), None)
         if starter is None:
             self.skipTest("this git is not Git for Windows' own installation")
-        # git cat-file --batch waits for its standard input, which stays open here longer than the budget.
-        script = ("import sys, time; sys.path.insert(0, %r)\nimport common\nbegan = time.monotonic()\ntry:\n"
+        # git cat-file --batch waits for its standard input, which stays open here longer than the budget. run_git gives
+        # git no standard input, so the script hands its own on.
+        script = ("import sys, time; sys.path.insert(0, %r)\nimport common\ncommon.subprocess.DEVNULL = None\nbegan = time.monotonic()\ntry:\n"
                   "    with common.budget(1, began):\n        common.run_git(['cat-file', '--batch'], cwd=%r)\n"
                   "except common.OutOfTime:\n    print('%%.1f' %% (time.monotonic() - began), flush=True)" % (SCRIPTS, self.repo))
         process = subprocess.Popen([sys.executable, "-I", "-c", script], stdin=subprocess.PIPE, stdout=subprocess.PIPE,

@@ -143,7 +143,7 @@ def holding_every_word(root, words, documents, deadline):
     command += ["--"] + ([] if documents else ["."])
     command += [(":(glob)**/*" if documents else ":(exclude,glob)**/*") + suffix for suffix in DOCUMENT]
     try:
-        result = subprocess.run(command, capture_output=True, timeout=left)
+        result = subprocess.run(command, capture_output=True, stdin=subprocess.DEVNULL, timeout=left)
     except subprocess.TimeoutExpired:
         return None
     return sorted(path for path in result.stdout.decode("utf-8", "replace").split("\0") if path)
@@ -211,7 +211,7 @@ def last_written(root, path, numbers, deadline):
     for number in sorted(set(numbers)):
         command += ["-L", f"{number},{number}"]
     try:
-        result = subprocess.run(command + ["--", path], capture_output=True, timeout=left)
+        result = subprocess.run(command + ["--", path], capture_output=True, stdin=subprocess.DEVNULL, timeout=left)
     except subprocess.TimeoutExpired:
         return {}
     if result.returncode != 0:
@@ -241,7 +241,7 @@ def commit_messages(root, words, limit):
                "--format=%h%x09%ad%x09%s", "--date=short", "-n", str(limit)]
     for word in words:
         command += ["--grep", word]
-    result = subprocess.run(command, capture_output=True)
+    result = subprocess.run(command, capture_output=True, stdin=subprocess.DEVNULL)
     if result.returncode != 0:
         return []
     return [tuple(line.split("\t", 2)) for line in result.stdout.decode("utf-8", "replace").split("\n") if line.count("\t") >= 2]
@@ -313,9 +313,9 @@ def has_section(root, config):
     """Whether the repository's instructions tell a session to look a decision up before it asks: a heading that says
     "before a question", as the starter rule's does, or the name of the skill, in a rule or in a root CLAUDE.md. A
     repository that words its own rule is recognised by naming the skill in it."""
-    for path in instruction_files(root, config):
+    for read in budget.read_together(instruction_files(root, config)).values():
         try:
-            text = common.read_text(path)
+            text = read.result()
         except OSError:
             continue
         if SECTION.search(text) or SKILL in text:
@@ -400,8 +400,9 @@ def start_line(root, config):
     holds"), 2 of 5 sessions used the skill; said before that line and as the action to take, 5 of 5. So the action
     comes first in it, and doctor --brief prints it before the line about other sessions. decisions.atStart false
     gives no sentence."""
-    if settings(config).get("atStart") is False or has_section(root, config):
-        return None
+    with common.part("sentence"):               # opens every rule of a repository that has no such section
+        if settings(config).get("atStart") is False or has_section(root, config):
+            return None
     return WITHOUT_THE_SECTION + (OFFER_THE_SECTION if common.writes_allowed(root) else "")
 
 

@@ -202,9 +202,12 @@ def git_program():
 
 
 def run_git(args, cwd=None, check=True):
-    """Runs git and returns its stdout as text. Exits with code 2 when git is missing or fails and check is set."""
+    """Runs git and returns its stdout as text. Exits with code 2 when git is missing or fails and check is set. Like
+    every git a hook starts, it gets no standard input: while hook_facts still waits for the end of the hook's own, a
+    program that inherits that pipe on Windows waits too, before it does anything, until the budget stops it."""
     try:
-        result = subprocess.run([git_program(), *args], cwd=cwd, capture_output=True, check=False, timeout=timeout_for())
+        result = subprocess.run([git_program(), *args], cwd=cwd, capture_output=True, check=False, stdin=subprocess.DEVNULL,
+                                timeout=timeout_for())
     except subprocess.TimeoutExpired:
         raise OutOfTime()                   # only a budget gives this call a timeout
     except FileNotFoundError:
@@ -321,7 +324,7 @@ def repo_root(start=None):
 
     def compute():
         try:
-            result = subprocess.run([git_program(), "-C", start, "rev-parse", "--show-toplevel"], capture_output=True,
+            result = subprocess.run([git_program(), "-C", start, "rev-parse", "--show-toplevel"], capture_output=True, stdin=subprocess.DEVNULL,
                                     timeout=timeout_for())
         except subprocess.TimeoutExpired:
             raise OutOfTime()               # only a budget gives this call a timeout
