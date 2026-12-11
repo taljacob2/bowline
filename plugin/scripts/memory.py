@@ -52,7 +52,7 @@ SESSION_LINE = "Session: "
 
 def git(folder, *args, capture=False):
     try:
-        result = subprocess.run(["git", "-C", folder, *args], stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
+        result = subprocess.run([common.git_program(), "-C", folder, *args], stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
                                 stderr=subprocess.PIPE if capture else subprocess.DEVNULL, stdin=subprocess.DEVNULL,
                                 timeout=common.timeout_for(60))
     except subprocess.TimeoutExpired:

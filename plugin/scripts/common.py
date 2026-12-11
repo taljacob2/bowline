@@ -5,6 +5,7 @@ import fnmatch
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -17,6 +18,8 @@ STARTED_AT = time.time()
 # first, the session and event its input named, the seconds of its slow parts, and whether its budget ran out.
 RUN = {"repo": None, "session": None, "event": None, "parts": {}, "cut": False}
 _RUN_LOCK = threading.Lock()
+# The parts that have begun and not ended, as [name, when]: a hook stopped near its limit is stopped inside one.
+_OPEN_PARTS = []
 
 
 def note_hook(facts):
@@ -40,13 +43,27 @@ class part:
         self.name = name
 
     def __enter__(self):
-        self.began = time.monotonic()
+        self.entry = (self.name, time.monotonic())
+        with _RUN_LOCK:
+            _OPEN_PARTS.append(self.entry)
         return self
 
     def __exit__(self, *problem):
         with _RUN_LOCK:
-            RUN["parts"][self.name] = RUN["parts"].get(self.name, 0.0) + time.monotonic() - self.began
+            _OPEN_PARTS.remove(self.entry)
+            RUN["parts"][self.name] = RUN["parts"].get(self.name, 0.0) + time.monotonic() - self.entry[1]
         return False
+
+
+def parts_so_far():
+    """The seconds of each part of the run, the parts still going on included up to this moment."""
+    with _RUN_LOCK:
+        parts = dict(RUN["parts"])
+        for name, began in _OPEN_PARTS:
+            parts[name] = parts.get(name, 0.0) + time.monotonic() - began
+    return parts
+
+
 PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG_FILE = ".claude/bowline.json"
 # Claude Code reads both of these as the project's instructions, whole, at a session's start (docs/facts.md).
@@ -130,10 +147,61 @@ def timed_out():
         raise OutOfTime()
 
 
+# What a hook says when its time is about to end, set by last_words: None when the hook ends with its work alone.
+LAST_WORDS = [None]
+# The lock files this run holds (crew.Lock), removed when a hook ends itself before its work does.
+HELD = set()
+
+
+class last_words:
+    """For a hook that must end before Claude Code cancels it, whatever it waits on at that moment: say, a function
+    that prints what the run has so far, or one that does nothing when what it has is printed already. A budget ends
+    a hook between two steps of its work, and no step can be ended from inside: the reading of one large file, or one
+    question to a busy disk, lasts as long as it lasts. So near the end of the hook's limit hooktimes.LastMoment calls
+    say from a thread of its own, and then ends the process. A function that prints more than what stands in the
+    output already must let only one caller print, since the run may reach its own end at the same moment."""
+
+    def __init__(self, say):
+        self.say = say
+
+    def __enter__(self):
+        LAST_WORDS[0] = self.say
+        return self
+
+    def __exit__(self, *problem):
+        LAST_WORDS[0] = None
+        return False
+
+
+# Where Git for Windows keeps the real git, from the folder it is installed in, by the kind of machine.
+REAL_GIT = ("mingw64", "clangarm64", "mingw32")
+_GIT_FOUND = {}
+
+
+def git_program():
+    """The git that a run starts. Without a budget it is "git", the one on the PATH. On Windows that is mostly a small
+    program, <Git>/cmd/git.exe or <Git>/bin/git.exe, that sets up some of the environment, starts the real git and
+    waits for it. A budget that ran out then stopped the small program alone: the real git went on reading the disk,
+    and the hook waited for it, because it still held the pipe its output goes to. On 2026-12-10 a listing of the files
+    ran 16.6 seconds in a hook whose budget is 10. So a run with a budget, which asks git only to read, starts the real
+    one, which the timeout does stop and which needs one process less. A person's command, and whatever writes a commit
+    or pushes, keeps the one on the PATH, because git's own hooks and its ssh may need that environment."""
+    if os.name != "nt" or _DEADLINE[0] is None:
+        return "git"
+    path = os.environ.get("PATH") or ""
+    if path not in _GIT_FOUND:
+        found, top = shutil.which("git"), None
+        if found:
+            top = os.path.dirname(os.path.dirname(os.path.abspath(found)))
+        real = [os.path.join(top, name, "bin", "git.exe") for name in REAL_GIT] if top else []
+        _GIT_FOUND[path] = next((program for program in real if os.path.isfile(program)), "git")
+    return _GIT_FOUND[path]
+
+
 def run_git(args, cwd=None, check=True):
     """Runs git and returns its stdout as text. Exits with code 2 when git is missing or fails and check is set."""
     try:
-        result = subprocess.run(["git", *args], cwd=cwd, capture_output=True, check=False, timeout=timeout_for())
+        result = subprocess.run([git_program(), *args], cwd=cwd, capture_output=True, check=False, timeout=timeout_for())
     except subprocess.TimeoutExpired:
         raise OutOfTime()                   # only a budget gives this call a timeout
     except FileNotFoundError:
@@ -250,7 +318,7 @@ def repo_root(start=None):
 
     def compute():
         try:
-            result = subprocess.run(["git", "-C", start, "rev-parse", "--show-toplevel"], capture_output=True,
+            result = subprocess.run([git_program(), "-C", start, "rev-parse", "--show-toplevel"], capture_output=True,
                                     timeout=timeout_for())
         except subprocess.TimeoutExpired:
             raise OutOfTime()               # only a budget gives this call a timeout
@@ -272,9 +340,9 @@ def git_common_dir(root):
 
     def compute():
         try:
-            result = subprocess.run(["git", "-c", "core.quotepath=false", "-C", root, "rev-parse", "--path-format=absolute",
-                                     "--git-common-dir"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                    stdin=subprocess.DEVNULL, timeout=timeout_for(120))
+            result = subprocess.run([git_program(), "-c", "core.quotepath=false", "-C", root, "rev-parse",
+                                     "--path-format=absolute", "--git-common-dir"], stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=timeout_for(120))
         except subprocess.TimeoutExpired:
             timed_out()
             return None

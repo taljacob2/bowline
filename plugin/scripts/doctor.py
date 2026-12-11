@@ -57,7 +57,9 @@ as plain text, which Claude Code adds to Claude's context at the person's next p
 identity is its words with the numbers blanked, so a file that keeps growing is one reminder, not one per reply.
 --watch and --brief each work within a budget of their own, half the 20 seconds Claude Code gives them
 (REPLY_BUDGET_SECONDS, START_BUDGET_SECONDS), and leave what the budget cut to their next run; in a folder of
-repositories that is not a git repository, they measure the folder by what a session started there loads.
+repositories that is not a git repository, they measure the folder by what a session started there loads. When one
+step outlasts the budget, each of the three hook modes says what it has and ends two seconds before its limit
+(hooktimes.LastMoment).
 """
 
 import argparse
@@ -593,11 +595,13 @@ def asked_question(facts, pending, workspace, roots, watch_path):
 
 
 # Claude Code cancels the hook before a prompt after 10 seconds and drops everything it printed. Past this many seconds
-# of its own, the hook leaves out the line that names a session that appeared, its slowest part (git and a look into
-# every worktree); that line is said at the next prompt instead, since the record of the places named is left as it was.
-# The rest of the ten seconds is for starting node and Python, which this clock does not see. On a quiet machine the
-# whole hook takes under a second (a median of 0.7 seconds over 110 prompts); on a busy one it took from 5 to 9 seconds
-# seven times, and five times it ran past the limit and its words were lost (2026-11-21 to 2026-12-01).
+# of its own, the hook ends the work on the line that names a session that appeared, its slowest part (git and a look
+# into every worktree), wherever in that work it is; the line is said at the next prompt instead, since the record of
+# the places named is left as it was. Until 2026-12-11 the time was looked at only before that work began, and once the
+# work alone took 5.2 seconds. The rest of the ten seconds is for starting node and Python, which this clock does not
+# see. On a quiet machine the whole hook takes under a second (a median of 0.7 seconds over 110 prompts); on a busy one
+# it took from 5 to 9 seconds seven times, and five times it ran past the limit and its words were lost (2026-11-21 to
+# 2026-12-01).
 PROMPT_BUDGET_SECONDS = 5
 
 # Claude Code cancels the hook after a reply (--watch) and the one at a session's start (--brief) after 20 seconds.
@@ -639,9 +643,13 @@ def do_watch(options):
                 print(f"- {line}")
             watch["pending"] = []
             save_watch(path, watch)
-        if watch is not None and not workspace and time.monotonic() - STARTED < PROMPT_BUDGET_SECONDS:
-            with common.part("others"):
-                line, changed = arrived_line(roots[0], watch, facts.get("transcript_path"))
+        if watch is not None and not workspace:
+            try:
+                with common.budget(PROMPT_BUDGET_SECONDS, STARTED), common.part("others"):
+                    common.check_time()
+                    line, changed = arrived_line(roots[0], watch, facts.get("transcript_path"))
+            except common.OutOfTime:
+                return 0                    # the next prompt says it
             if line:
                 print(line)
             if changed:
@@ -676,53 +684,64 @@ def do_brief(options):
     (crew.waiting_line), the sentence about decisions and the links inside the worktrees, which a removal could
     delete through. The survey of the instructions and the memory comes last; when the budget
     runs out during it, its findings are left out, the record keeps nothing as told, and the watch after the first
-    reply says them to the person."""
+    reply says them to the person. When one step outlasts the budget and the hook's limit nears, the hook says what it
+    has worked out so far and ends there (common.last_words)."""
     workspace, roots = common.roots_for(options.repo)
     if not roots:
         return 0
     path = watch_file(workspace, roots)
-    line, names, sentence, links, waiting = None, [], None, [], None
+    start = {"line": None, "names": [], "sentence": None, "links": [], "waiting": None}
+    telling, told = threading.Lock(), []
+
+    def tell(urgent):
+        """Says the start's lines once, whichever comes first: the end of the work, or the hook's last moment, with
+        urgent None for a survey that did not finish. The second caller waits until the first is done."""
+        with telling:
+            if not told:
+                told.append(True)
+                say_start(workspace, path, start, urgent)
+    with common.last_words(lambda: tell(None)):
+        tell(work_out_start(options, workspace, roots, start))
+    return 0
+
+
+def work_out_start(options, workspace, roots, start):
+    """Fills in the start's own lines, each as soon as it is worked out, and returns the survey's urgent findings, or
+    None when the budget ended it."""
     if not workspace:
         try:
             with common.part("others"):
-                line, names = others_line(roots[0])
+                start["line"], start["names"] = others_line(roots[0])
         except (Exception, common.OutOfTime):  # noqa: BLE001 - a hook must never fail a session's start
-            line, names = None, []
+            pass
         try:
             with common.part("waiting"):
-                waiting = crew.waiting_line(roots[0], common.load_config(roots[0]),
-                                            own=str(hook_facts().get("session_id") or "") or None)
+                start["waiting"] = crew.waiting_line(roots[0], common.load_config(roots[0]),
+                                                     own=str(hook_facts().get("session_id") or "") or None)
         except (Exception, common.OutOfTime):  # noqa: BLE001
-            waiting = None
+            pass
         try:
-            sentence = decisions.start_line(roots[0], common.load_config(roots[0]))
+            start["sentence"] = decisions.start_line(roots[0], common.load_config(roots[0]))
         except (Exception, common.OutOfTime):  # noqa: BLE001
-            sentence = None
+            pass
         try:
             with common.part("links"):
-                links = crew.link_findings(roots[0])
+                start["links"] = crew.link_findings(roots[0])
         except (Exception, common.OutOfTime):  # noqa: BLE001
-            links = []
+            pass
     try:
         with common.part("survey"):
-            urgent = Survey(options.repo, options.no_memory, quick=True, links=bool(workspace)).urgent()
+            return Survey(options.repo, options.no_memory, quick=True, links=bool(workspace)).urgent()
     except common.OutOfTime:
-        urgent = None
-    except Exception:  # noqa: BLE001
-        return 0
-    try:
-        if urgent is None:
-            # Nothing counts as told, so the first reply's watch says every finding; what waits for Claude stays.
-            watch = load_watch(path) or {"pending": []}
-            save_watch(path, {"told": [], "pending": watch["pending"], "others": names})
-        else:
-            save_watch(path, {"told": [key for f in links + urgent for key in finding_keys(f)], "pending": [],
-                              "others": names})
-    except Exception:  # noqa: BLE001
-        return 0
+        return None
+
+
+def say_start(workspace, path, start, urgent):
+    """Prints a session's start from what was worked out for it, then keeps what was told. urgent is None when the
+    survey did not finish. The words come first: at the hook's last moment the record may wait on a busy disk."""
     # A link inside a worktree comes first and whole, why included, on a line of its own: a removal that follows it
     # deletes files, and it is not about the instructions or the memory, so it must never wait behind three of those.
-    links = links + [f for f in urgent or [] if f.topic == "links"]
+    links = start["links"] + [f for f in urgent or [] if f.topic == "links"]
     rest = [f for f in urgent or [] if f.topic != "links"]
     for finding in links[:LINKS_SHOWN]:
         print(f"bowline: {finding.what} {finding.why} Fix: {finding.fix}")
@@ -737,15 +756,22 @@ def do_brief(options):
         for finding in rest[:3]:
             print(f"- {finding.what} Fix: {finding.fix or 'see the doctor'}")
     # Before the line about other sessions, which is long and speaks of what may never happen in this session.
-    if sentence:
-        print(sentence)
+    if start["sentence"]:
+        print(start["sentence"])
     # What waits for the person comes before what other sessions may do: it is open now, and the next step of this
     # session, such as a prune, could lose it.
-    if waiting:
-        print(waiting)
-    if line:
-        print(line)
-    return 0
+    if start["waiting"]:
+        print(start["waiting"])
+    if start["line"]:
+        print(start["line"])
+    sys.stdout.flush()
+    if urgent is None:
+        # Nothing counts as told, so the first reply's watch says every finding; what waits for Claude stays.
+        watch = load_watch(path) or {"pending": []}
+        save_watch(path, {"told": [], "pending": watch["pending"], "others": start["names"]})
+    else:
+        save_watch(path, {"told": [key for f in start["links"] + urgent for key in finding_keys(f)], "pending": [],
+                          "others": start["names"]})
 
 
 def main(argv=None):
@@ -763,10 +789,13 @@ def main(argv=None):
     options = parser.parse_args(argv)
     if options.watch or options.pending:
         try:
-            if options.pending:
-                return do_watch(options)
-            with common.budget(REPLY_BUDGET_SECONDS, STARTED):
-                return do_watch(options)
+            # At the last moment there is nothing more to print: before a prompt each line is printed as it is known,
+            # and after a reply the record is as the reply found it, so the next one measures again.
+            with common.last_words(lambda: None):
+                if options.pending:
+                    return do_watch(options)
+                with common.budget(REPLY_BUDGET_SECONDS, STARTED):
+                    return do_watch(options)
         except BaseException:  # noqa: BLE001 - a hook must never fail a reply or a prompt; OutOfTime ends it here
             return 0
     if options.brief:

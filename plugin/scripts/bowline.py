@@ -49,7 +49,8 @@ def usage():
 
 
 def main(argv=None):
-    argv = list(sys.argv[1:] if argv is None else argv)
+    own_process = argv is None              # not a test that calls this function, which a last moment would end
+    argv = list(sys.argv[1:] if own_process else argv)
     if not argv or argv[0] in ("-h", "--help", "help"):
         return usage()
     name, rest = argv[0], argv[1:]
@@ -64,12 +65,13 @@ def main(argv=None):
     if not hooktimes.is_hook(name, rest):
         return module.main(rest)
     hooktimes.watch_programs()
+    moment = hooktimes.LastMoment([name] + rest, watched=own_process)
     code = None
     try:
         code = module.main(rest)
         return code
     finally:
-        hooktimes.write([name] + rest, code)
+        moment.over(code)
 
 
 if __name__ == "__main__":

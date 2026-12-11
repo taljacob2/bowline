@@ -1973,6 +1973,9 @@ and a question that a `/clear` could not take back, the lock being held, goes at
 Both were taken up on 2026-12-06, in the entry below: the first is done there, and the record the second asks for
 was designed there and put to the person.
 
+(2026-12-11: the five-second budget was looked at only before the slowest part began, so the part itself could run past
+it. The entry of 2026-12-11 about a hook's budget corrects that.)
+
 ## 2026-12-06: the hooks after a reply, at a session's start and before an edit fit their limits
 
 **The question.** The entry above left two pieces of work for later: the other hooks that ran past their limits, and
@@ -2104,6 +2107,9 @@ record to main, not as a release, the person answered "Yes, push to main (Recomm
 1. Reading the record after the next slow stretch, to find what made the machine busy, with the person.
 2. The measuring of the worktrees on a spinning disk: how many at a time, and `--untracked-files=normal`, each
    measured against a cold run in a large repository before it changes. (Taken up in the next entry, 2026-12-06.)
+
+(2026-12-11: "a git command still running is stopped" did not hold on Windows, where only the small program that starts
+git was stopped. The entry of 2026-12-11 about a hook's budget has the measurement and the correction.)
 
 ## 2026-12-06: the measuring of the worktrees on a spinning disk
 
@@ -2654,9 +2660,87 @@ old and the new setup took less time with the new one, taken together. Not run o
    installs it everywhere; the crew falls back to PowerShell, which is slower still. And the bowline commands under
    test started 4,323 git processes, 1,825 of them `git rev-parse`, about five for a command, which every hook pays
    on Windows. Listing processes without starting a program, and asking git fewer questions for a command, would
-   make the hooks faster for every Windows user. It is the largest of the three. Not decided.
+   make the hooks faster for every Windows user. It is the largest of the three. Not decided. (2026-12-11: a hook with
+   a budget now starts git without its wrapper, one process less for each question; see the next entry.)
 
 **Not checked.** Why GitHub's Windows runner pays about 38 ms for a git process where the measured machine pays 12
 to 14: a slower machine, antivirus scanning, or git found through its wrapper `cmd\git.exe`, which doubled the cost
 on that machine (14 ms against 7). Whether that runner has `wmic`. How much Python 3.8 on Windows against 3.11 on
 Linux adds.
+
+## 2026-12-11: a hook's budget holds, and a hook speaks before it is cancelled
+
+**The question.** Five days after the two entries of 2026-12-05 and 2026-12-06 the person asked "ok what do you
+suggest?", and the record of the hooks' own time was read against the transcripts. The hooks still ran past their
+limits. The person was told of three things to fix, with the case against fixing them (about 2 prompts in 100, and
+most of what is lost is said at the next prompt), and answered "Yes, fix it" (2026-12-11): the hook before a prompt
+looked at its budget only before its slowest part; the hook at a session's start ran far past its budget; and a
+cancelled run left no line in the record, so `bowline hooks` showed no trouble where there was some.
+
+**What was measured.** From noon UTC on 2026-12-08 to 2026-12-11, on the first user's machine:
+
+- The hook before a prompt ended 207 times, the slowest in 7.2 seconds, and was cancelled 4 times, all on 2026-12-10
+  in safe-simulator. The record holds nothing of those four, so where their time went is not known. In the slowest
+  runs it does hold, the look into every worktree took 5.2 and 4.1 seconds by itself, past the point where it may no
+  longer begin.
+- The hook at a session's start ran out of its 10 seconds in 14 of 47 runs, and took up to 17.8 of its 20.
+- A `git ls-files` of the hook after a reply ran 16.6 seconds in a run whose budget is 10. The `git` on the PATH of a
+  program that Windows starts is a small one, `<Git>/bin/git.exe` or `<Git>/cmd/git.exe`, which starts the real git
+  and waits for it. A test with a git that waits for its input showed what the budget did: asked to stop after 1
+  second, the call came back after 8.0, when the input closed, with the real git running all that time. So where the
+  PATH is that one, no budget had stopped a git since 2026-12-06. In Git Bash, where most checks were made, the PATH
+  gives the real git, and the same test comes back after 1.0.
+- Two starts at the same moment each spent 15.5 seconds on the line about the sessions that wait for the person, whose
+  transcripts may be read for 3 seconds. That time was looked at between two transcripts and never inside one, and one
+  of safe-simulator's is 216 MB. On a quiet machine the whole line takes 0.2 seconds, so a busy disk is the likely
+  cause, an inference.
+- 11 of the record's first 3,073 lines were broken: after a reply several hooks end together, and on Windows Python's
+  append finds the file's end first and writes after, so two lines can be written over each other.
+
+**The decision.**
+
+- **A budget stops git itself.** A run with a budget starts the real git where Git for Windows keeps it
+  (`common.git_program`), so the timeout stops what reads the disk. It is also one process less for each question: 10
+  ms against 19 here. Only runs with a budget do this, because they only read: a person's command, and whatever
+  commits or pushes, keeps the git on the PATH, since the small program also prepares what git's own hooks and ssh may
+  need.
+- **A budget is looked at inside the slow parts.** The look into the worktrees before a prompt runs within the hook's
+  5 seconds and ends between two worktrees. A transcript is left in its middle when the 3 seconds are over; it then
+  says nothing, as one that was never begun, and the app's own marks still name the session. A start that ends early
+  also keeps what an earlier look had read of the other transcripts. Until now it dropped that, so the next start had
+  to read them again; the session in `crew-unread-waits-b44071`, which built that line, found it.
+- **A hook of the doctor's ends itself 2 seconds before its limit** (`hooktimes.LastMoment`), counted from node's
+  start, whatever it waits on. No check between two steps ends a step that waits on the disk, so a thread of its own
+  does: it prints what the hook has, writes its line in the record, removes a lock the hook holds, and ends the
+  process. Before a prompt, the reminder about a decision and the pending findings are printed before the slow part,
+  so they arrive. At a session's start, the lines worked out by then are said, with the sentence that the measuring
+  did not finish. After a reply nothing is said, and the next reply measures again.
+- **A run near its limit has its line in the record**, marked `late`, with the part of its work it is in and the
+  seconds git has taken so far. The other hooks get the line and go on: what they do, such as a push of the memory, is
+  worth its last 2 seconds. `bowline hooks` counts the late runs.
+- **The lines never mix**: on Windows the record is opened with the right to append alone, and Windows itself writes
+  each line at the end.
+
+**Not chosen.** Longer limits, for the reason of 2026-12-05. Ending every hook 2 seconds early: the others print
+nothing until their work is done, so it would save nothing and could cost the work. Reading Claude Code's transcripts
+for the cancelled runs: they name a hook only by a number in most sessions, and never say where the time went. Having
+node write a line when it starts Python, so that a run cancelled before Python begins is seen too: node does not know
+whether the repository keeps the record. Stopping the real git through a Windows job object: it would serve a git
+installed in some other way as well, and needs far more code; such a git is still bounded by the last moment.
+
+**Who chose.** The person chose to fix the three things. The session chose how: the 2 seconds before the limit, that
+only the doctor's hooks end themselves, and that the limits and budgets of 2026-12-05 and 2026-12-06 stay. The longest
+wait of the hook before a prompt for the crew's lock since then was 0.6 seconds, against the 2 it may take. The person
+was told that the session would keep those numbers, and has not ruled on any of them.
+
+**What was checked.** Thirteen tests on scratch repositories (`tests/test_hook_last_moment.py`), and on 0.25.0's scripts
+all thirteen fail. Not checked: a Git for Windows on an ARM machine, whose folder is taken from its installer's layout;
+and whether this prevents the next cancellation before a prompt, since the four left no trace of their cause. The next
+late line will say.
+
+**Left for later**, each a concrete piece of work this round does not hold:
+
+1. A run cancelled before Python begins leaves no line. Once on 2026-12-07 Python took 9.5 seconds to start.
+2. The hook at a session's start opens every instruction file again at each start. The session in
+   `survey-spinning-disk` found it and took it up on 2026-12-11.
+3. What makes the machine busy, the second item of 2026-12-05: to be read from the late lines, with the person.

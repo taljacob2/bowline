@@ -192,8 +192,9 @@ def git(folder, *args):
     try:
         # --no-optional-locks: a look into another session's worktree must not refresh its index, which would take
         # the lock that session's own git command needs at that moment.
-        result = subprocess.run(["git", "--no-optional-locks", "-c", "core.quotepath=false", "-C", folder, *args], stdout=subprocess.PIPE,
-                                stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=common.timeout_for(120))
+        result = subprocess.run([common.git_program(), "--no-optional-locks", "-c", "core.quotepath=false", "-C", folder, *args],
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+                                timeout=common.timeout_for(120))
     except subprocess.TimeoutExpired:
         common.timed_out()                  # a hook's budget, spent: OutOfTime, never a silence taken for an answer
         return 1, ""
@@ -1488,6 +1489,7 @@ class Lock:
         while True:
             try:
                 os.close(os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+                common.HELD.add(self.path)
                 return self
             except FileExistsError:
                 try:
@@ -1501,6 +1503,7 @@ class Lock:
                 time.sleep(0.1)
 
     def __exit__(self, *exc):
+        common.HELD.discard(self.path)
         try:
             os.remove(self.path)
         except OSError:
@@ -3702,16 +3705,22 @@ class Waiting:
                 and not crew_waits.kept_facts(path, self.cache):
             path = None                 # out of time: the app's marks still count, the transcript waits for a look
         if path:
-            facts = crew_waits.transcript_facts(path, question_in, self.cache)
+            # The deadline holds inside a transcript too, and one it stops says nothing, as one past it: the largest
+            # of the first user's is 216 MB, and on 2026-12-10 two starts spent 15.5 seconds on this line alone.
+            late = None if self.deadline is None else (lambda: time.monotonic() >= self.deadline)
+            facts = crew_waits.transcript_facts(path, question_in, self.cache, late)
             if path in self.cache:
                 self.used[path] = self.cache[path]
         return crew_waits.waits_of(session, record, facts, self.marks, self.taken, self.now, MONTHS, quoted)
 
     def keep(self):
-        """Keeps what the transcripts said for the next look, only those this look read, when anything changed."""
-        if self.read and self.used != self.loaded:
+        """Keeps what the transcripts said for the next look, when anything changed: only those this look read, since it
+        goes through every session. A hook's line may end before it reached them all, so it keeps the others too;
+        until 2026-12-11 it dropped them, and the next start on a busy disk had to read them again."""
+        files = self.used if self.deadline is None else dict(self.loaded, **self.used)
+        if self.read and files != self.loaded:
             try:
-                write_json(transcripts_path(self.root), {"version": crew_waits.FACTS_VERSION, "files": self.used})
+                write_json(transcripts_path(self.root), {"version": crew_waits.FACTS_VERSION, "files": files})
             except OSError:
                 pass                # a record for speed only; the next look reads the transcripts again
 

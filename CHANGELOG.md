@@ -10,6 +10,23 @@ bowline measures against are Claude Code's, not bowline's. When a limit moves, `
   many commits points to `/bowline:curate-memory`, and that skill knew only the whole sort: every note read, a table,
   a map to approve. It now begins with a short part for one or two such notes: check the backup and the repository's
   record, say what goes, and with your yes cut the note and correct its description and its line in the index.
+- **A hook's time budget holds, and a hook speaks before it is cancelled.** Since 0.23.0 bowline's hooks end their
+  work after about half the time Claude Code gives them, and some still ran to the end of it: from 2026-12-08 to
+  2026-12-11 the hook before a prompt was cancelled 4 times in about 210 prompts, and the one at a session's start
+  took up to 17.8 of its 20 seconds. Five changes:
+  - On Windows a budget never stopped git. The `git` on the PATH is a small program that starts the real one, and
+    only the small one was stopped. A hook with a budget now starts the real git, which also saves a process.
+  - The budget is looked at inside the slow parts: the look into every worktree before a prompt, and the reading of a
+    long transcript at a session's start. A start that ends early no longer forgets the transcripts an earlier look
+    had read, which made the next start slow again.
+  - The doctor's hooks end themselves two seconds before their limit, whatever they wait on, and what they have to
+    say by then arrives: the reminder about a decision before a prompt, and the lines known by then at a start.
+  - A run still at work two seconds before its limit gets a line in the record of the hooks' own time, with the part
+    of its work it was in. Until now a cancelled run left none. `bowline hooks` counts them.
+  - Lines of hooks that end at the same moment no longer mix in that record on Windows.
+
+  No setting is new, and no Claude Code limit moved. `docs/facts.md` adds one row, observed: what stopping git does on
+  Windows.
 
 The tests and the CI workflow changed too. This part changes only `tests/` and `.github/`, nothing in the plugin.
 

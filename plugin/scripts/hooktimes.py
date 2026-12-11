@@ -18,6 +18,11 @@ hooks.jsonl when it ends, whatever it did:
   survey, a wait for the crew's lock, a wait for the worktrees to be measured);
 - programs and git: how many programs it started and how many of them were git, and gitSeconds, how long those took;
 - cut: whether its budget ran out (common.budget); exit: its exit code;
+- late: whether it was still at work LAST_SECONDS before the limit hooks.json gives it. Claude Code cancels a hook that
+  goes past its limit and ends its process, so until 2026-12-11 a cancelled run left no line, and the record showed no
+  trouble where the transcripts held it. A late run's line is written at that moment, with the parts and the programs
+  still going on, and then the doctor's hooks end themselves with what they have to say (common.last_words), while the
+  others go on and may be cancelled. A run cancelled before Python began still leaves none;
 - beside: what bowline itself had running in that repository at the end, read from its own records: a measuring of
   the worktrees and how long ago it started, an autosplit worker, a check holding the turn.
 
@@ -46,11 +51,20 @@ KEEP_DAYS = 14
 TRIM_BYTES = 16 * 1024 * 1024
 # Two slow runs this close together belong to one stretch.
 STRETCH_SECONDS = 300
+# How long before a hook's limit its last moment comes: Claude Code's clock started before node's, by a time this
+# record does not know, and a hook that ends itself has its lines to print and one to write.
+LAST_SECONDS = 2
+# The least a run gets, when node and Python took most of the limit to start on a busy machine.
+LEAST_SECONDS = 1
+# How long a hook that ends itself may take over it, and how long a late line waits for what ran beside it.
+END_SECONDS = 1
+BESIDE_SECONDS = 0.5
 # A lock for the trim, taken over when it is older than this.
 LOCK_STALE_SECONDS = 60
 HOOK_MODES = ("--hook", "--watch", "--pending", "--brief")
 
 _PROGRAMS = {"programs": 0, "git": 0, "gitSeconds": 0.0}
+_RUNNING = {}                               # the programs that have not ended, as {a number: (whether git, when)}
 _PROGRAMS_LOCK = threading.Lock()
 
 
@@ -72,18 +86,30 @@ def watch_programs():
 
     def counted(command, *args, **kwargs):
         began = time.monotonic()
+        words = command if isinstance(command, (list, tuple)) else [command]
+        is_git = os.path.basename(str(words[0] if words else "")).lower() in ("git", "git.exe")
+        with _PROGRAMS_LOCK:
+            _PROGRAMS["programs"] += 1
+            _PROGRAMS["git"] += is_git
+            number = _PROGRAMS["programs"]
+            _RUNNING[number] = (is_git, began)
         try:
             return original(command, *args, **kwargs)
         finally:
-            words = command if isinstance(command, (list, tuple)) else [command]
-            program = os.path.basename(str(words[0] if words else "")).lower()
             with _PROGRAMS_LOCK:
-                _PROGRAMS["programs"] += 1
-                if program in ("git", "git.exe"):
-                    _PROGRAMS["git"] += 1
+                _RUNNING.pop(number, None)
+                if is_git:
                     _PROGRAMS["gitSeconds"] += time.monotonic() - began
     counted._bowline_counted = True
     subprocess.run = counted
+
+
+def programs_so_far():
+    """The programs the run started and the seconds git took, the ones still running included up to this moment."""
+    with _PROGRAMS_LOCK:
+        programs = dict(_PROGRAMS)
+        programs["gitSeconds"] += sum(time.monotonic() - began for is_git, began in _RUNNING.values() if is_git)
+    return programs
 
 
 # A start the launcher passed that is older than this was passed to another process: a command started from a hook,
@@ -98,6 +124,15 @@ def started_seconds(name):
         return int(value) / 1000.0 if value else None
     except ValueError:
         return None
+
+
+def started_before():
+    """The seconds node took to start, and those from node starting Python to Python's first line, as (node, python),
+    or (None, None) when the launcher did not start this process."""
+    launched, node = started_seconds("BOWLINE_LAUNCHED"), started_seconds("BOWLINE_NODE")
+    if launched is None or not 0 <= common.STARTED_AT - launched <= LAUNCHED_SECONDS:
+        return None, None                   # passed to another process, not to this one
+    return node, common.STARTED_AT - launched
 
 
 def known_common_dir(root):
@@ -173,27 +208,55 @@ def wanted(root):
         return True
 
 
-def line_for(words, code, now=None):
-    """The record's line for this run, as a dict."""
+def line_for(words, code, now=None, late=False, beside=None):
+    """The record's line for this run, as a dict. beside is what ran beside it, looked up here when it is not given."""
     now = time.time() if now is None else now
     run = common.RUN
-    launched, node = started_seconds("BOWLINE_LAUNCHED"), started_seconds("BOWLINE_NODE")
-    if launched is not None and not 0 <= common.STARTED_AT - launched <= LAUNCHED_SECONDS:
-        launched = node = None              # passed to another process, not to this one
-    parts = {name: round(seconds, 2) for name, seconds in sorted(run["parts"].items()) if seconds >= 0.05}
-    with _PROGRAMS_LOCK:
-        programs = dict(_PROGRAMS)
+    node, python = started_before()
+    parts = {name: round(seconds, 2) for name, seconds in sorted(common.parts_so_far().items()) if seconds >= 0.05}
+    programs = programs_so_far()
     return {
         "at": datetime.datetime.fromtimestamp(common.STARTED_AT, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "hook": " ".join(words), "event": run.get("event"), "repo": run.get("repo"), "session": run.get("session"),
         "seconds": round(time.monotonic() - common.STARTED, 2),
         "node": round(node, 2) if node is not None else None,
-        "python": round(max(0.0, common.STARTED_AT - launched), 2) if launched is not None else None,
+        "python": round(python, 2) if python is not None else None,
         "parts": parts, "programs": programs["programs"], "git": programs["git"],
-        "gitSeconds": round(programs["gitSeconds"], 2), "cut": bool(run.get("cut")),
+        "gitSeconds": round(programs["gitSeconds"], 2), "cut": bool(run.get("cut")), "late": late,
         "exit": code if isinstance(code, int) else None,
-        "beside": background_work(run.get("repo"), now),
+        "beside": background_work(run.get("repo"), now) if beside is None else beside,
     }
+
+
+def append(path, text):
+    """Adds text at the file's end in one step, so that lines of hooks that end at the same moment never mix. Python's
+    "a" mode does that everywhere but on Windows, where it finds the end first and writes there after, and another
+    process may write in between: 11 of the first 3,073 lines were broken that way. A file opened there with the right
+    to append alone is written at its end by Windows itself."""
+    data = text.encode("utf-8")
+    if os.name != "nt":
+        with open(path, "ab", buffering=0) as handle:
+            handle.write(data)
+        return
+    import ctypes
+    from ctypes import wintypes
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.CreateFileW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD,
+                                     wintypes.DWORD, wintypes.HANDLE)
+    kernel32.WriteFile.argtypes = (wintypes.HANDLE, wintypes.LPCVOID, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD),
+                                   wintypes.LPVOID)
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    # FILE_APPEND_DATA; shared with readers, writers and a replacement of the file; opened, or made when there is none.
+    handle = kernel32.CreateFileW(os.path.abspath(path), 0x0004, 0x7, None, 4, 0x80, None)
+    if handle in (None, wintypes.HANDLE(-1).value):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        written = wintypes.DWORD()
+        if not kernel32.WriteFile(handle, data, len(data), ctypes.byref(written), None):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        kernel32.CloseHandle(handle)
 
 
 def write(words, code):
@@ -205,11 +268,92 @@ def write(words, code):
             return
         path = record_path()
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "a", encoding="utf-8", newline="\n") as handle:
-            handle.write(json.dumps(line_for(words, code), separators=(",", ":")) + "\n")
+        append(path, json.dumps(line_for(words, code), separators=(",", ":")) + "\n")
         trim(path)
     except BaseException:  # noqa: BLE001 - a record that cannot be kept costs the hook nothing
         pass
+
+
+def write_late(words):
+    """Adds the line of a run that is still at work near its limit. Whether the repository keeps the record, and what
+    ran beside, are read from the repository's disk, which may be what the run waits on; so they are read in a thread
+    of their own, and after BESIDE_SECONDS the line goes without them, naming no repository and no session."""
+    try:
+        root, known = common.RUN.get("repo"), {}
+
+        def look():
+            known["wanted"] = wanted(root)
+            known["beside"] = background_work(root)
+        if root:
+            reader = threading.Thread(target=look, daemon=True)
+            reader.start()
+            reader.join(BESIDE_SECONDS)
+            if known.get("wanted") is False:
+                return
+        line = line_for(words, None, late=True, beside=known.get("beside") or [])
+        if root and "wanted" not in known:
+            line["repo"] = line["session"] = None
+        path = record_path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        append(path, json.dumps(line, separators=(",", ":")) + "\n")
+    except BaseException:  # noqa: BLE001
+        pass
+
+
+def end_now():
+    """Ends this process at once, whatever its other threads wait on, and first gives back the locks it holds: another
+    session's hook would wait for one left behind until it is old enough to be taken over."""
+    for path in list(common.HELD):
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+    os._exit(0)
+
+
+class LastMoment:
+    """The last moment of a hook's run: LAST_SECONDS before the limit hooks.json gives it, counted from node's start as
+    the launcher passed it. A run still at work then gets its line in the record, and a hook that gave its last words
+    (common.last_words) says them and ends its process there, because Claude Code would cancel it and drop all it
+    printed. The thread that waits for the moment can act while the run waits on a file or on git."""
+
+    def __init__(self, words, watched=True):
+        self.words, self.once, self.begun, self.timer = words, threading.Lock(), False, None
+        limit = limits().get(" ".join(words)) if watched else None
+        if limit:
+            used = sum(seconds or 0 for seconds in started_before()) + time.monotonic() - common.STARTED
+            self.timer = threading.Timer(max(LEAST_SECONDS, limit - LAST_SECONDS - used), self.come)
+            self.timer.daemon = True
+            self.timer.start()
+
+    def come(self):
+        self.begun = True
+        say = common.LAST_WORDS[0]
+        if say is None:
+            if self.once.acquire(blocking=False):
+                write_late(self.words)
+            return
+        # Whatever the last words or the line wait on, the process ends.
+        guard = threading.Timer(END_SECONDS, end_now)
+        guard.daemon = True
+        guard.start()
+        try:
+            say()
+            sys.stdout.flush()
+        except BaseException:  # noqa: BLE001
+            pass
+        if self.once.acquire(blocking=False):
+            write_late(self.words)
+        end_now()
+
+    def over(self, code):
+        """The run ended by itself: its line, unless its last moment came first and wrote it."""
+        if self.timer is not None:
+            self.timer.cancel()
+            if self.begun:
+                self.timer.join(END_SECONDS + BESIDE_SECONDS)
+        if self.once.acquire(blocking=False):
+            write(self.words, code)
 
 
 def seconds_of(stamp):
@@ -306,7 +450,7 @@ def total(line):
 
 
 def slow(line, limit):
-    return bool(line.get("cut")) or (limit is not None and total(line) > limit / 2)
+    return bool(line.get("cut")) or bool(line.get("late")) or (limit is not None and total(line) > limit / 2)
 
 
 def stretches(lines, limit_of):
@@ -344,15 +488,19 @@ def report(days, now=None):
     for line in lines:
         by_hook.setdefault(hook_of(line), []).append(line)
     out.append("Each hook: its runs, the median and the slowest as Claude Code saw them (node, Python and its own "
-               "work), and how many ran out of their budget.")
+               "work), how many ran out of their budget, and how many were still at work "
+               f"{LAST_SECONDS} seconds before their limit. The doctor's hooks end themselves there; Claude Code "
+               "cancels any other that goes past its limit.")
     for hook, runs in sorted(by_hook.items(), key=lambda item: -len(item[1])):
         times = [total(line) for line in runs]
         slowest = max(runs, key=total)
         cut = sum(1 for line in runs if line.get("cut"))
+        late = sum(1 for line in runs if line.get("late"))
         limit = table.get(hook)
         out.append(f"  {hook}: {common.count(len(runs), 'run', 'runs')}, median {statistics.median(times):.1f} s, slowest {total(slowest):.1f} s "
                    f"({clock(seconds_of(slowest.get('at')) or 0)}, in {slowest.get('repo') or 'no repository'})"
-                   + (f", of the {limit} seconds it may take" if limit else "") + (f"; {cut} ran out of their budget" if cut else ""))
+                   + (f", of the {limit} seconds it may take" if limit else "") + (f"; {cut} ran out of their budget" if cut else "")
+                   + (f"; {late} {'was' if late == 1 else 'were'} still at work near the limit" if late else ""))
     groups = stretches(lines, limit_of)
     if not groups:
         out.append("No run took more than half its limit.")
@@ -367,11 +515,13 @@ def report(days, now=None):
         repos = sorted({str(line.get("repo")) for line in runs if line.get("repo")})
         beside = sorted({f"{text} (in {line.get('repo')})" for line in runs for text in line.get("beside") or []})
         cut = sum(1 for line in runs if line.get("cut"))
+        late = sum(1 for line in runs if line.get("late"))
         git = sum(line.get("gitSeconds") or 0 for line in runs)
         out.append(f"  {clock(group['start'])} to {clock(group['end'])[-5:]}: {common.count(len(runs), 'run', 'runs')} in "
                    f"{common.count(len(repos), 'place', 'places')} (" + ", ".join(f"{hook} {count}" for hook, count in
                                                                           sorted(hooks.items())) + ")"
-                   + (f", {cut} out of their budget" if cut else "") + f"; git took {git:.1f} s of it.")
+                   + (f", {cut} out of their budget" if cut else "") + (f", {late} still at work near the limit" if late else "")
+                   + f"; git took {git:.1f} s of it.")
         out.append("      beside them: " + ("; ".join(beside) if beside else "nothing of bowline's own; what else ran "
                                             "on the machine is not recorded."))
     return out

@@ -117,10 +117,11 @@ Nothing else bowline does reaches the network.
   only. Each time one of bowline's hooks runs, it adds one line: when it began, which hook, the event, the folder of
   the repository it ran in, the session's random identifier, how many seconds node, Python and its own work took, the
   seconds of its slowest parts, how many programs it started and how many of them were git, whether it ran out of its
-  time, its exit code, and what bowline itself had running in that repository at that moment (a measuring of the
-  worktrees, an autosplit worker, a check holding the turn, named by those words alone). Never a prompt, a reply, a
-  file's content or any program's command line. Only `bowline hooks` reads it; nothing of it is sent. Lines are kept
-  14 days, and a repository's `.claude/bowline.json` turns the record off for its hooks with `hookTimes.record: false`.
+  time, whether it was still at work two seconds before its limit, its exit code, and what bowline itself had running
+  in that repository at that moment (a measuring of the worktrees, an autosplit worker, a check holding the turn,
+  named by those words alone). Never a prompt, a reply, a file's content or any program's command line. Only
+  `bowline hooks` reads it; nothing of it is sent. Lines are kept 14 days, and a repository's `.claude/bowline.json`
+  turns the record off for its hooks with `hookTimes.record: false`.
 - Copies of those plans and notes, in the memory folder of the project (`plans/` and `scratch/`), or in the folder
   `plans.folder` names, with the time, the session's random identifier, the folder, the branch and the path of the
   file each came from; a string shaped like a token is replaced by a note. Once the memory backup is set up, they go

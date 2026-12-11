@@ -50,7 +50,7 @@ BOWLINE_PY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bowline.p
 def git(cwd, *args, timeout=300):
     """Runs git and returns (exit code, its output as text); a non-zero exit is returned, never raised."""
     try:
-        result = subprocess.run(["git", "-C", cwd, *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        result = subprocess.run([common.git_program(), "-C", cwd, *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 stdin=subprocess.DEVNULL, timeout=common.timeout_for(timeout))
     except subprocess.TimeoutExpired:
         common.timed_out()                  # the hook's budget, spent: OutOfTime

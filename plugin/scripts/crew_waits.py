@@ -299,9 +299,19 @@ def ask_words(data):
     return words or None
 
 
-def rows_of(data):
+class Late(Exception):
+    """The time a reading may take has passed: what was read so far says nothing, since the end was not reached."""
+
+
+def check_late(late):
+    if late is not None and late():
+        raise Late()
+
+
+def rows_of(data, late=None):
     rows = []
     for line in data.split(b"\n"):
+        check_late(late)
         if b'"assistant"' not in line and b'"user"' not in line:
             continue
         try:
@@ -313,16 +323,17 @@ def rows_of(data):
     return rows
 
 
-def last_turn(path, size, question_in):
+def last_turn(path, size, question_in, late=None):
     """What the end of a transcript says: {"question": what the last message asks, "dialog": a question in Claude
     Code's dialog that was the session's last act and has no answer, "at": when}. The end is read, wider when it holds
     no message of the session's; a message from the person after it means it was answered."""
     for tail in TAILS + (size,):
+        check_late(late)
         start = max(0, size - tail)
         with open(path, "rb") as handle:
             handle.seek(start)
             data = handle.read()
-        rows = rows_of(data if start == 0 else data[data.find(b"\n") + 1:])
+        rows = rows_of(data if start == 0 else data[data.find(b"\n") + 1:], late)
         last = next((index for index in range(len(rows) - 1, -1, -1)
                      if rows[index]["type"] == "assistant" and items_of(rows[index])), None)
         if last is None and start > 0:
@@ -345,13 +356,14 @@ def last_turn(path, size, question_in):
     return {}
 
 
-def proposals_in(path):
+def proposals_in(path, late=None):
     """The sessions a transcript proposed on its own initiative, as [{"task", "title", "at"}], and the task ids it took
     up itself (a start_session with a proposal_id, a dismiss_task), as a list. Only the records that name start_session,
     dismiss_task or the result of a proposal are parsed; a transcript reaches tens of megabytes."""
     waiting, proposed, taken = {}, [], set()
     with open(path, "rb") as handle:
         for line in handle:
+            check_late(late)
             if line.startswith(b'{"type":"') and not line.startswith((b'{"type":"assistant"', b'{"type":"user"')):
                 continue                                        # the app's bookkeeping, which repeats the requests
             if b'"tool_use"' in line and (b"start_session" in line or b"dismiss_task" in line):
@@ -389,10 +401,11 @@ def proposals_in(path):
     return proposed, sorted(taken)
 
 
-def transcript_facts(path, question_in, cache):
+def transcript_facts(path, question_in, cache, late=None):
     """What a session's transcript says that the person may be waited on for: {"question", "dialog", "at", "proposals",
     "taken"}, or None when the file cannot be read. cache is {path: {"size", "mtime", "facts"}}, kept between looks: a
-    transcript whose size and time of writing are the same is not read again."""
+    transcript whose size and time of writing are the same is not read again. late, for a hook, says whether the time
+    for reading has passed; it is asked at every line, and a reading it stops gives None and keeps nothing."""
     try:
         stat = os.stat(path)
     except OSError:
@@ -401,9 +414,9 @@ def transcript_facts(path, question_in, cache):
     if kept and kept.get("size") == stat.st_size and kept.get("mtime") == stat.st_mtime_ns:
         return kept.get("facts")
     try:
-        facts = dict(last_turn(path, stat.st_size, question_in))
-        facts["proposals"], facts["taken"] = proposals_in(path)
-    except OSError:
+        facts = dict(last_turn(path, stat.st_size, question_in, late))
+        facts["proposals"], facts["taken"] = proposals_in(path, late)
+    except (OSError, Late):
         return None
     cache[path] = {"size": stat.st_size, "mtime": stat.st_mtime_ns, "facts": facts}
     return facts
