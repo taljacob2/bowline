@@ -2553,3 +2553,29 @@ tool call may change the model that an Agent call names. The tool was run on Win
 6. **One session alone.** `--sessions` lists every session with its weight, but the report's other parts, by kind,
    by model, what was written again and why, are still said for the whole stretch. A report on one session, chosen
    by its title or its id, was left out when the list was built: nobody has asked for it.
+
+## 2026-12-11: one long note is trimmed by a part of curate-memory, not by a skill of its own
+
+**The question.** The doctor named one note of bowline's own memory, with 12 commits, and pointed to curate-memory.
+That skill knew only the whole job: read every note, give each a verdict, show a table and wait for a map to be
+approved, for a memory whose index was 13 lines of 200. The session trimmed the one note by hand instead, with the
+person's yes. The person then asked: "do you need then a smaller skill too? or other skills too?"
+
+**The decision.** No new skill. curate-memory begins with a part for one or two notes the doctor names: the backup,
+the repository's record of each finished item, a few lines to the person and their yes, a claim where other sessions
+work, the cut, and the doctor again. Three notes or more, or an index near its cap, is still the whole sort. Asked
+"Shall I add that short section to `curate-memory`, or leave it as it is?", the person answered "Yes, add it"
+(2026-12-11). The number three is the session's choice, not the person's.
+
+**Why.** The doctor already sends Claude to curate-memory for this warning, so a skill of its own would be found no
+sooner. A skill's description is read at the start of every session, about 180 tokens for each of bowline's nine by
+the measurement in the entry of 2026-12-09, while a part of a skill costs something only when that skill is used: the
+reason autosplit got no skill either (2026-11-28). For a skill of its own: a person finds it by its name, and it
+would load without the 60 lines about the whole sort.
+
+**Why the description and the index line are named.** The note trimmed that day had been released in two versions,
+and its `description` still said "not released". A session goes by that line and by the one in the index when it
+decides whether to open a note, so what is stale there can be believed without the note being read.
+
+**Not built.** Any other new skill: the person asked, and the session saw no task that lacked one. That rests on a
+count of the skills used on the first user's machine and on the work of that day, not on a search for gaps.

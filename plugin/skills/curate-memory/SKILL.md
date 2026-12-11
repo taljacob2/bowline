@@ -9,6 +9,25 @@ Memory is personal and per machine by design: a note is never shared by copying 
 contributor to know is promoted into the repository, written for a contributor; what is personal stays; what is done
 goes. Nothing moves before the person approves the map.
 
+## When the doctor names one note
+
+A warning that one note, or two, names many commits asks for that note to be trimmed, not for the whole memory to be
+sorted. When it names three or more, or the index nears its cap, skip this part and start at step 1.
+
+- Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/run.mjs" memory status`. The folder must be backed up, as in step 1, because
+  its history then keeps what you cut.
+- Read the note in full, and for each finished item open the repository's record of it. What the repository does not
+  record stays in the note, unless the person wants it promoted (step 2).
+- Tell the person in a few lines what goes and what stays, and wait for their yes.
+- Where other sessions work in the repository, claim the note first, with
+  `node "${CLAUDE_PLUGIN_ROOT}/scripts/run.mjs" crew claim "file:<the note's path>"`, and give it back at the end with
+  `crew release` and the same name.
+- Keep the final state with its last commit, where the record is, what is still open, and the person's own words where
+  they gave a rule. Read the note's `description` and its line in `MEMORY.md` too, and correct what was true only in
+  the middle of the work, such as "not released".
+- Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/run.mjs" doctor`: the warning is gone. Then run
+  `node "${CLAUDE_PLUGIN_ROOT}/scripts/run.mjs" memory push`, and say what was cut and where its record is.
+
 ## 1. Take stock
 
 Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/run.mjs" memory status`. Confirm the folder is backed up (the history then keeps every

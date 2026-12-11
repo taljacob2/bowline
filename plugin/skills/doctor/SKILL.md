@@ -43,7 +43,7 @@ means for this repository, in plain words, and name the skill that fixes it:
   convention, which adds two bullets to the rule file that exists; `/bowline:init` where there is no rule at all.
 - The memory index near or over its cap: `/bowline:curate-memory`.
 - A memory note that names many commits, so it keeps finished work like a log: `/bowline:curate-memory`, whose
-  TRIM verdict cuts each finished item the repository records down to a pointer and its last commit.
+  first part trims one note alone: each finished item the repository records becomes a pointer and its last commit.
 - The memory not backed up, or no hook pushing it: `/bowline:memory-backup`.
 - The memory's backup behind: run `bowline memory push` with the person's word, and read what it says. When it pushed,
   look again after the next reply: a change that waits again means that the hook does not back this folder up. When

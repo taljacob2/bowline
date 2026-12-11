@@ -4,6 +4,13 @@ Every version names the date its facts were last checked against the Claude Code
 bowline measures against are Claude Code's, not bowline's. When a limit moves, `plugin/defaults.json` and
 `plugin/docs/facts.md` change together and the entry here says which.
 
+## Unreleased
+
+- **One long memory note is trimmed without sorting the whole memory.** The doctor's warning about a note that names
+  many commits points to `/bowline:curate-memory`, and that skill knew only the whole sort: every note read, a table,
+  a map to approve. It now begins with a short part for one or two such notes: check the backup and the repository's
+  record, say what goes, and with your yes cut the note and correct its description and its line in the index.
+
 ## 0.25.0 (2026-12-09)
 
 `bowline cost` says what your sessions spent and on what, from the transcripts Claude Code keeps on your machine: by
