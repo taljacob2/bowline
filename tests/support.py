@@ -1,6 +1,7 @@
 """What the tests share: a scratch git repository, a scratch Claude Code configuration folder, and the path to the
 scripts. Every test writes only under the system's temp folder and removes it afterwards."""
 
+import atexit
 import json
 import os
 import shutil
@@ -43,6 +44,25 @@ def load_json(path):
         return json.load(handle)
 
 
+def stamp_log(log, stamp):
+    """Gives every entry of one of git's logs of a HEAD or a branch the time stamp, in seconds; a log that is not
+    there is left alone."""
+    if not os.path.exists(log):
+        return
+    with open(log, encoding="utf-8", newline="") as handle:
+        lines = handle.read().split("\n")
+    # An entry is "<old> <new> <who> <seconds> <zone>\t<message>"; the seconds are the second word from the end of the
+    # part before the tab.
+    for index, line in enumerate(lines):
+        head, tab, message = line.partition("\t")
+        words = head.split(" ")
+        if len(words) >= 4 and words[-2].isdigit():
+            words[-2] = str(int(stamp))
+            lines[index] = " ".join(words) + tab + message
+    with open(log, "w", encoding="utf-8", newline="") as handle:
+        handle.write("\n".join(lines))
+
+
 def age_git_folder(repo, tree, seconds):
     """Makes a worktree's own git folder look last written some seconds ago, as one nobody has worked in since: its
     index, its HEAD and the log of its HEAD are given that time, and so is every entry of the log, which bowline reads
@@ -51,20 +71,7 @@ def age_git_folder(repo, tree, seconds):
     folder = os.path.join(repo, ".git") if os.path.normcase(tree) == os.path.normcase(repo) else \
         os.path.join(repo, ".git", "worktrees", os.path.basename(tree))
     stamp = time.time() - seconds
-    log = os.path.join(folder, "logs", "HEAD")
-    if os.path.exists(log):
-        with open(log, encoding="utf-8", newline="") as handle:
-            lines = handle.read().split("\n")
-        # An entry is "<old> <new> <who> <seconds> <zone>\t<message>"; the seconds are the second word from the end of
-        # the part before the tab.
-        for index, line in enumerate(lines):
-            head, tab, message = line.partition("\t")
-            words = head.split(" ")
-            if len(words) >= 4 and words[-2].isdigit():
-                words[-2] = str(int(stamp))
-                lines[index] = " ".join(words) + tab + message
-        with open(log, "w", encoding="utf-8", newline="") as handle:
-            handle.write("\n".join(lines))
+    stamp_log(os.path.join(folder, "logs", "HEAD"), stamp)
     for name in ("index", "HEAD", os.path.join("logs", "HEAD")):
         if os.path.exists(os.path.join(folder, name)):
             os.utime(os.path.join(folder, name), (stamp, stamp))
@@ -175,6 +182,72 @@ def assert_lines_fit(test, text, width=100):
             test.assertEqual(len(line.split()), 1, "a line over %d columns holds more than one word: %s" % (width, line))
 
 
+# The day the one commit of the first repository says it was made: 2020-01-01, the same in every run. The repository
+# is made once and copied, so a commit dated "now" would be seconds old for the first test and minutes old for the
+# last, and a test that came to lean on its age would fail only on a slow machine. With a date long past, such a test
+# fails everywhere, the first time it is run.
+FIRST_COMMIT_DATE = "1577836800 +0000"
+_first_repository = None
+
+
+def first_repository():
+    """The repository every test starts from, made by git the first time a test asks and removed when the run ends:
+    one branch, main, and one committed file. A test gets a copy of it (copy_first_repository).
+
+    Until 2026-12-11 every test made its own with six git commands. Counted on 2026-12-10, the suite started about
+    8,500 git processes, 2,000 of them here, and starting a process costs Windows far more than Linux: about 7 ms
+    against half a millisecond on one machine, and about 38 ms on GitHub's Windows runner, where the tests took 579
+    seconds against 94 on Linux."""
+    global _first_repository
+    if _first_repository is None:
+        root = os.path.realpath(tempfile.mkdtemp(prefix="bowline-test-first-"))
+        repo = os.path.join(root, "repo")
+        os.makedirs(repo)
+        git(repo, "init", "-q", "-b", "main")
+        git(repo, "config", "user.email", "t@example.invalid")
+        git(repo, "config", "user.name", "Test")
+        git(repo, "config", "core.autocrlf", "false")
+        write(os.path.join(repo, "README.md"), "# A scratch repository\n")
+        git(repo, "add", "README.md")
+        subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, check=True, capture_output=True,
+                       env=dict(os.environ, GIT_AUTHOR_DATE=FIRST_COMMIT_DATE, GIT_COMMITTER_DATE=FIRST_COMMIT_DATE))
+        _first_repository = repo
+    return _first_repository
+
+
+def remove_first_repository():
+    """Removes the first repository's folder, and returns what refused; the next test that asks makes a new one."""
+    global _first_repository
+    if _first_repository is None:
+        return []
+    root, _first_repository = os.path.dirname(_first_repository), None
+    return remove_tree(root)
+
+
+# Registered here and not where the folder is made: a test that stands in for remove_tree may be the one that makes
+# the folder, and the end of the run would then call what stood in, which removes nothing.
+atexit.register(remove_first_repository)
+
+
+def copy_first_repository(repo):
+    """Makes repo, a folder that is not there yet, a copy of the first repository that looks made this moment, as one
+    that git had just made would.
+
+    Every folder and file is written now, so none carries the time the first repository was made; bowline reads the
+    times of the index, of HEAD and of HEAD's log as signs of work. A file keeps whether it can be written, because
+    git's object files are read-only and the tests of the scratch folder's removal need them so. The entries of the
+    two logs are given this moment too: they hold the commit's date, and bowline reads them for when HEAD last
+    moved."""
+    first = first_repository()
+    for folder, _, files in os.walk(first):
+        target = os.path.join(repo, os.path.relpath(folder, first))
+        os.makedirs(target, exist_ok=True)
+        for name in files:
+            shutil.copy(os.path.join(folder, name), os.path.join(target, name))
+    for log in ("HEAD", os.path.join("refs", "heads", "main")):
+        stamp_log(os.path.join(repo, ".git", "logs", log), time.time())
+
+
 class ScratchRepo(unittest.TestCase):
     """A test case with a fresh git repository (one committed file) and a fresh CLAUDE_CONFIG_DIR."""
 
@@ -187,14 +260,7 @@ class ScratchRepo(unittest.TestCase):
         # fails, here or in a test's own setUp, and the folder would stay in the temp folder.
         self.addCleanup(self.remove_scratch_folder)
         self.repo = os.path.join(self.root, "repo")
-        os.makedirs(self.repo)
-        git(self.repo, "init", "-q", "-b", "main")
-        git(self.repo, "config", "user.email", "t@example.invalid")
-        git(self.repo, "config", "user.name", "Test")
-        git(self.repo, "config", "core.autocrlf", "false")
-        write(os.path.join(self.repo, "README.md"), "# A scratch repository\n")
-        git(self.repo, "add", "README.md")
-        git(self.repo, "commit", "-q", "-m", "init")
+        copy_first_repository(self.repo)
         self.config_dir = os.path.join(self.root, "claude-config")
         os.makedirs(self.config_dir)
         self._old_env = dict(os.environ)

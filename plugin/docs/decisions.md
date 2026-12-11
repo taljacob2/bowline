@@ -2579,3 +2579,84 @@ decides whether to open a note, so what is stale there can be believed without t
 
 **Not built.** Any other new skill: the person asked, and the session saw no task that lacked one. That rests on a
 count of the skills used on the first user's machine and on the work of that day, not on a search for gaps.
+
+## 2026-12-11: the tests copy their first repository, because a process costs Windows far more
+
+**The question.** On 2026-12-10 the person asked: "can you check why The Windows job takes four to six times as long
+as the Linux one?" That week the Windows job in CI had been cut off at its ten-minute limit five times with no test
+failed, and the limit had just been raised to twenty minutes on the person's "yes"
+(`.github/workflows/tests.yml`).
+
+**What was measured.** The time of every test on the three systems, from the timestamps of one CI run (run
+48485152695): 94 seconds on Linux, 231 on macOS, 579 on Windows, and every test file slower on Windows by about the
+same factor, eight at the median, so no single test was the cause. Then the suite was run on one machine under
+Windows and under the Linux of its WSL, with a scratch tracer that wrote down every process a Python started. Both
+systems started the same processes, about 9,800 for the 334 tests: 8,500 git, 950 Python and, on Windows, 143 lists
+of the machine's processes. What differs is the cost of one. Starting a small program took 7 ms on Windows and 0.3 to
+0.5 ms on Linux; a Python took 31 ms against 6; `wmic`, with which the crew lists processes on Windows, about 170 ms
+a call against 3 ms for `ps`. The whole suite took 265 seconds on Windows and 76 on Linux. A fit of each test's CI
+time to the processes it starts gives about 38 ms a git process on GitHub's Windows runner, 13 on its macOS one and
+2 on its Linux one; of the 579 seconds, about 320 are git, 90 Python and 65 the lists of processes. Half of the git
+processes were started by the tests themselves and half by the bowline commands under test.
+
+**The decision.** Three ways to shorten it were put to the person, the first recommended: make the scratch
+repository once and copy it for each test; split the Windows job in CI into two or three; or change the product, so
+that it lists processes on Windows without `wmic` and starts fewer git processes for a command. Asked "Shall I make
+the tests build their scratch repository once and copy it for each test?", the person answered: "Yes, do it". The
+other two are not decided.
+
+**What was built.** Every test began with six git commands for its repository: init, three settings, add and commit;
+312 of the 334 tests, 1,872 of the 8,513 git processes. Now `first_repository()` in `tests/support.py` makes that
+repository the first time a test asks, and `copy_first_repository()` gives each test a copy. Only the tests changed;
+nothing of the plugin did.
+
+**What a copy must keep, and why.** These are Claude's choices, not the person's.
+
+- **It looks made this moment.** bowline reads the times of a git folder's index, of its HEAD and of HEAD's log,
+  and the entries of that log, as signs of work, and tests say "a sign of work less than a minute ago (its git
+  folder)". So a copy's files and folders are written now, and the entries of its two logs are given the present
+  time. A copy that kept the first repository's times would be seconds old in the first test and minutes old in
+  the last.
+- **Its one commit carries a fixed day long past**, 2020-01-01, and not the day of the run. A commit dated when
+  the first repository was made would age through the run, and a test that came to lean on its age would fail
+  only on a slow machine; with a day long past such a test fails everywhere, at once. No test leaned on it: all
+  pass.
+- **A file keeps whether it can be written.** git's object files are read-only, and the tests of the scratch
+  folder's removal need them so on Windows.
+- **The first repository is removed when the run ends**, and that removal is registered when the tests' shared
+  module is loaded, not where the folder is made: a test that stands in for the removal may be the one that makes
+  the folder, and the end of the run would then call what stood in. The first trial left a folder in the temp
+  folder in just that way.
+- **Not chosen: a new commit in each copy**, which would keep one git command of the six for a commit dated now.
+  It is the dearest of the six, and the two logs are what bowline reads, not the commit's own date.
+
+**What was checked.** The whole suite, 338 tests with the four new ones in `tests/test_support.py`, passes on
+Windows with Python 3.10 and on Linux (WSL, Python 3.12, five tests skipped as before). The new tests check that a
+test's repository is whole (clean, one commit, its three settings, `git fsck`, a commit on top), that every file and
+folder of it and the entry of HEAD's log are under a minute old while the commit says 2020-01-01, that the first
+repository is made once and removed with its read-only objects, and, in a run of its own, that it is removed when
+the run ends although a stand-in for the removal was in place when it was made. On that machine a copy took 30 to
+36 ms on Windows where the six commands had taken 142 ms, and 3 ms against 7 to 11 on Linux, so the gain is on
+Windows: about a tenth of the suite's time there. Not checked: the time of the whole suite, because other sessions
+were working on the machine during the run and it took fifteen minutes; five test files run back to back with the
+old and the new setup took less time with the new one, taken together. Not run on this machine: macOS, and Python
+3.8, which CI runs.
+
+**Left for later.**
+
+1. **The other repositories the tests make.** After this change the tests still start about 2,300 git processes
+   themselves: nine test files make a bare repository to push to (`git init --bare`, a remote, a push), and many
+   make worktrees and further commits. A second repository made once, with its remote, could be copied the same
+   way; the remote's path would have to be written into each copy's settings.
+2. **The Windows job in CI, split.** Two or three jobs that each run a share of the test files would shorten the
+   wait without changing a test. Not decided.
+3. **The product on Windows.** `wmic` took about 170 ms a call on the measured machine and Windows no longer
+   installs it everywhere; the crew falls back to PowerShell, which is slower still. And the bowline commands under
+   test started 4,323 git processes, 1,825 of them `git rev-parse`, about five for a command, which every hook pays
+   on Windows. Listing processes without starting a program, and asking git fewer questions for a command, would
+   make the hooks faster for every Windows user. It is the largest of the three. Not decided.
+
+**Not checked.** Why GitHub's Windows runner pays about 38 ms for a git process where the measured machine pays 12
+to 14: a slower machine, antivirus scanning, or git found through its wrapper `cmd\git.exe`, which doubled the cost
+on that machine (14 ms against 7). Whether that runner has `wmic`. How much Python 3.8 on Windows against 3.11 on
+Linux adds.

@@ -1,14 +1,21 @@
 """What the tests share, tested: a test's scratch folder is really removed when the test ends, with git's read-only
-object files on Windows and also when the test's own setUp fails, and a test whose folder stays fails and says so."""
+object files on Windows and also when the test's own setUp fails, and a test whose folder stays fails and says so. And
+the repository a test starts from, which is a copy of one made once in a run: it is whole, it looks made this moment,
+and the one it was copied from is removed when the run ends."""
 
 import os
 import stat
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
 import support
 from support import ScratchRepo, remove_tree, write
+
+import crew
 
 
 def files_under(folder):
@@ -116,6 +123,71 @@ class ScratchFolderTests(unittest.TestCase):
         self.assertEqual(len(result.failures) + len(result.errors), 1, said)
         self.assertIn(case.root, said)
         self.assertIn("refused for the test", said)
+
+
+class FirstRepositoryTests(ScratchRepo):
+    def said(self, *args):
+        return subprocess.run(["git", "-C", self.repo, *args], check=True, capture_output=True, text=True).stdout
+
+    def test_a_tests_repository_is_whole_with_one_commit_and_nothing_to_commit(self):
+        self.assertEqual(self.said("status", "--porcelain", "--branch"), "## main\n")
+        self.assertEqual(self.said("log", "--no-show-signature", "--format=%s"), "init\n")
+        self.assertEqual(self.said("ls-files"), "README.md\n")
+        self.assertEqual(support.read(os.path.join(self.repo, "README.md")), "# A scratch repository\n")
+        self.assertEqual(self.said("config", "--local", "user.name"), "Test\n")
+        self.assertEqual(self.said("config", "--local", "user.email"), "t@example.invalid\n")
+        self.assertEqual(self.said("config", "--local", "core.autocrlf"), "false\n")
+        self.assertEqual(self.said("fsck", "--strict"), "")
+        # A commit on top of the copy works as on a repository git has just made.
+        write(os.path.join(self.repo, "more.txt"), "more\n")
+        self.said("add", "more.txt")
+        self.said("commit", "-q", "-m", "more")
+        self.assertEqual(self.said("log", "--no-show-signature", "--format=%s"), "more\ninit\n")
+
+    def test_a_tests_repository_looks_made_this_moment(self):
+        now = time.time()
+        for folder, _, files in os.walk(self.repo):
+            for path in [folder] + [os.path.join(folder, name) for name in files]:
+                self.assertLess(now - os.path.getmtime(path), 60, f"{path} carries the time of the first repository")
+        # bowline reads the git folder's times and the entries of HEAD's log as signs of work.
+        self.assertLess(now - crew.git_written(self.repo), 60)
+        entries = crew.head_entries(os.path.join(self.repo, ".git"))
+        self.assertEqual(len(entries), 1)
+        self.assertLess(abs(now - entries[0][0]), 60, "the entry of HEAD's log says the commit was made now")
+        self.assertTrue(entries[0][1], "and that it moved HEAD")
+        # The commit itself says a day long past, the same in every run, so that no test leans on its age.
+        self.assertEqual(self.said("log", "--no-show-signature", "--format=%ct").strip(),
+                         support.FIRST_COMMIT_DATE.split()[0])
+
+    def test_the_first_repository_is_made_once_and_removed_when_asked(self):
+        first = support.first_repository()
+        self.assertEqual(support.first_repository(), first, "the second test to ask gets the same one")
+        self.assertNotEqual(os.path.normcase(first), os.path.normcase(self.repo))
+        self.assertEqual(support.remove_first_repository(), [])
+        self.assertFalse(os.path.lexists(os.path.dirname(first)), "its folder is gone, read-only objects and all")
+        self.assertEqual(support.remove_first_repository(), [], "a second removal has nothing to do")
+        again = support.first_repository()
+        self.assertNotEqual(again, first)
+        self.assertTrue(os.path.isdir(os.path.join(again, ".git")), "the next test that asks gets a new one")
+
+    def test_the_first_repository_is_removed_when_the_run_ends(self):
+        # In a run of its own, and made while a test stands in for remove_tree, as the test above this class does:
+        # the end of the run must still remove the folder.
+        script = (
+            "import os, sys\n"
+            f"sys.path.insert(0, {os.path.dirname(os.path.abspath(__file__))!r})\n"
+            "import support\n"
+            "from unittest import mock\n"
+            "with mock.patch.object(support, 'remove_tree', lambda path: [path + ': refused for the test']):\n"
+            "    first = support.first_repository()\n"
+            "print(os.path.dirname(first))\n"
+        )
+        result = subprocess.run([sys.executable, "-I", "-c", script], capture_output=True, text=True,
+                                encoding="utf-8")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        folder = result.stdout.strip()
+        self.assertTrue(os.path.basename(folder).startswith("bowline-test-first-"), result.stdout)
+        self.assertFalse(os.path.lexists(folder), f"{folder} is still there after the run that made it")
 
 
 if __name__ == "__main__":

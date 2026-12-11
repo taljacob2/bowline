@@ -11,6 +11,26 @@ bowline measures against are Claude Code's, not bowline's. When a limit moves, `
   a map to approve. It now begins with a short part for one or two such notes: check the backup and the repository's
   record, say what goes, and with your yes cut the note and correct its description and its line in the index.
 
+The tests and the CI workflow changed too. This part changes only `tests/` and `.github/`, nothing in the plugin.
+
+- **The tests make their first repository once in a run and copy it for each test.** The person asked why the
+  tests take four to six times as long on the Windows CI runner as on Linux. Counted on 2026-12-10, the 334 tests
+  start about 9,800 processes, 8,500 of them git, the same number on every system, and starting a process costs
+  Windows far more: about 7 ms against half a millisecond on one machine, and, by a fit of each test's time, about
+  38 ms a git process on GitHub's Windows runner against 2 on its Linux one, where the tests took 579 seconds
+  against 94. No single test was slow; every one was, by about the same factor. More than a fifth of those git
+  processes made the same thing: every test began with six commands (init, three settings, add, commit) for its
+  scratch repository. Now the first test that asks makes that repository, and each test gets a copy
+  (`first_repository()` and `copy_first_repository()` in `tests/support.py`). A copy looks made this moment,
+  because bowline reads a git folder's times as signs of work: its files and folders are written now and the
+  entries of its two logs are given the present time, while its one commit carries a fixed day long past, so that
+  no test can come to lean on how long the run has gone. On the machine where it was measured a copy takes 30 to
+  36 ms on Windows, where the six commands took 142 ms, and 3 ms against 7 to 11 on Linux. The first repository
+  is removed when the run ends. `tests/test_support.py` checks that a test's repository is whole, that it looks
+  made this moment, and that the one it was copied from is removed.
+- **A CI job may run 20 minutes** (2026-12-10; it was 10). The limit is there to stop a hang, and a slower Windows
+  runner was cut off at 10 minutes five times in one week with no test failed.
+
 ## 0.25.0 (2026-12-09)
 
 `bowline cost` says what your sessions spent and on what, from the transcripts Claude Code keeps on your machine: by
