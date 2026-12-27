@@ -2831,3 +2831,98 @@ hook in a live session; Linux and macOS, beyond the tests in CI; a solid-state d
    every worktree. Both repositories had 19 that day; fewer should make it shorter.
 2. The check after a reply still walks the whole tree, and ran out of its 10 seconds in 11 of 242 replies over four days.
    It says nothing then, and the next reply measures again.
+
+## 2026-12-26: the memory's backup may be a branch of its own in the repository's remote, and moves with its history
+
+**What the person asked** (2026-12-25). "is it possible to make the memory-backup be on the same repository as being
+worked on? so that it would be possible to embed the memory backup inside the same repo that the session is being
+worked on? this can be useful for places where the repository is a mono repo. but if it is a multi repo - we would
+also be wanting to be able to 'export' and migrate out the memory backup to a different repository or individual
+memory-backup repository. so technically we should also support a 'import' and 'export' for the whole memory-backup
+repo which could be done by git subtrees maybe?"
+
+**What was found.** No entry here had decided where the backup may go; the skill, `PRIVACY.md` and the memory section
+of the root `CLAUDE.md` each say "a private remote" or "a private repository of your own". The program had a fault
+that nobody had met. `memory setup` given the repository's own remote refused when the memory folder held notes. When
+the folder was empty, as on a new machine, it cloned the whole project into the memory folder and said "The notes are
+backed up", and the next `memory push` committed the notes onto the project's `main` and pushed it. Both were
+reproduced on scratch repositories on 2026-12-25.
+
+**The two shapes put to the person**, with the first recommended:
+
+1. A branch of its own in the repository's remote. The memory folder stays where Claude Code keeps it, outside the
+   working tree, with its own git folder. Only its address changes: the repository's remote, and a branch that only
+   the notes use and that shares no commit with the code.
+2. A folder of notes in the working tree, committed on the branches people work on, which is what a subtree gives.
+
+The reasons given for the first, each with its source. Every worktree of a repository shares one memory folder
+(`facts.md`, the row "Claude Code's memory"; the entry of 2026-11-23 about a reply in a worktree), and each worktree is
+on a branch of its own, so a folder in the tree would differ on every branch. The backup runs after every reply
+(`PRIVACY.md`, "The memory backup"), which in the second shape is a commit on the working branch after every reply,
+in every pull request and every rebase. The history of the notes stands alone, so import and export are a change of
+address: on the scratch repositories, three commits went to a branch of the project's remote, then to a repository
+of their own with the same last commit, then back, and `memory push` worked unchanged after each. A clone of that
+branch alone fetched 13 of the remote's 22 objects, so a new machine does not download the code. Once notes are merged
+into the history of `main`, no export takes them out again. `git subtree` is a contributed script; it is in Git for
+Windows 2.35.1, and other systems were not checked.
+
+The strongest argument against the first, as it was said to the person: someone who wants colleagues to see the notes
+as files in the repository, and to review them, gets none of that from one person's own branch. bowline's way to share
+what was learned is `/bowline:curate-memory`, which promotes a note into the repository.
+
+**The decision.** The person's words (2026-12-26): "Build the branch", and "A branch of its own, memory move both
+ways, and the guard; no subtree". What that approves, each in its own sentence:
+
+- The backup may be a branch of its own in the repository's remote: `memory setup <remote> --branch <name>`, and
+  `memory restore` with the same on a new machine.
+- `memory move <remote> [--branch <name>]` carries the backup, with its whole history, out to a repository of its own
+  and back into the repository's remote.
+- A guard: the repository's own remote is refused without a branch, and a branch that holds the code is refused.
+- No git subtree, and no folder of notes in the working tree.
+
+**How the guard tells the code from the notes.** Without `--branch`, the place is the repository's own when its
+address is one of the repository's remotes, two spellings of one address counted as one (`memory.place`). With
+`--branch`, the branch is the code's when the commit it stands on there, or a branch of that name which the repository
+itself has, shares history with what the repository has checked out. That the repository holds the commit says
+nothing: a plain fetch of the repository's remote brings the notes' branch along, so a restore on a new machine would
+have been refused. What only a clone can tell is checked after it: a clone into a folder that was missing or empty is
+removed again when one of its first commits is an ancestor of what the repository has checked out. This catches a
+copy of the repository under another address, and a branch of code that this repository never fetched.
+
+**What `memory move` does, and what it leaves.** It commits what waits, pushes the history to the new place, and only
+when that push went through changes the folder's remote and branch. The folder's branch takes the name it has in the
+new place, because a plain `git push` refuses a branch whose name differs from its upstream's, and its remote fetches
+that one branch, so that a fetch in the memory folder never brings the code. It refuses a branch that already holds
+other commits, since bowline never writes over a branch. The old place keeps the notes as they were: bowline never
+deletes a branch or a repository of the person's, and says so. Without `--branch`, the notes go to the branch the
+remote's HEAD names, and to `main` in an empty repository.
+
+**The rule about a private remote: the person has not ruled on it.** The question put to them said that in the
+repository's remote everyone who can read the repository can read the notes and the plans kept beside them, and that
+the skill's rule, "never push to a remote that is not private", would need their word. Their answer names the three
+things to build and says nothing about the rule. So the rule stands as it was, and this is the session's reading, not
+the person's: the repository's remote is a place for the notes only when the repository is private, and only once the
+person has been told who can read them there and has said yes. The skill says so, and `memory setup`, `memory move`
+and `memory status` each say who can read the notes when the place is the repository's own remote.
+
+**Who chose.** The person chose the branch of its own, the move both ways, the guard, and no subtree. The session
+chose the words `--branch` and `move`, the name the messages suggest (`bowline-memory/<your name>`), the branch a move
+without `--branch` goes to, that the old place is never deleted, the fetch of one branch, and the removal of a clone
+that holds the code; the person has not ruled on them.
+
+**What was checked.** Twelve tests on scratch repositories (`tests/test_memory_branch.py`), each of which fails on
+0.25.2's scripts; the sixteen tests of the backup as it was pass unchanged. Not checked: a real host and its branch
+rules, and a CI that builds every branch, under a push after every reply; a monorepo's size; a shallow or a partial
+clone of the repository, where the check after a clone cannot see the repository's first commits; Linux and macOS,
+beyond the tests in CI; the hook after a reply in a live session.
+
+**Left for later**, each a concrete piece of work this round does not hold:
+
+1. A memory folder that already holds the repository's own history, from the fault above, is not found: the doctor
+   should say so, because its backup commits the notes onto the project's branch after every reply.
+2. A branch in the repository's remote comes to every clone with a plain fetch. A ref outside `refs/heads/` would not;
+   whether the hosts take a push to one was not checked.
+3. bowline looks for the memory folder where Claude Code keeps it by default, and does not read
+   `autoMemoryDirectory`, the setting that moves it.
+4. The notes are pushed as Claude wrote them. A string shaped like a token is replaced in a kept plan, and nothing
+   does the same for a note, which matters more where more people can read the remote.

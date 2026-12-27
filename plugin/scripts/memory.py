@@ -1,7 +1,8 @@
 """The memory backup: Claude Code's memory folder for a repository becomes a git repository pushed to a private remote.
 
-    python -I scripts/bowline.py memory setup <remote> [--repo <path>] [--no-hook] [--python <exe>] [--dry-run]
-    python -I scripts/bowline.py memory restore <remote> [--repo <path>]     the same, in a new machine's words
+    python -I scripts/bowline.py memory setup <remote> [--branch <name>] [--repo <path>] [--no-hook] [--python <exe>] [--dry-run]
+    python -I scripts/bowline.py memory restore <remote> [--branch <name>] [--repo <path>]   the same, in a new machine's words
+    python -I scripts/bowline.py memory move <remote> [--branch <name>] [--repo <path>] [--dry-run]   the backup to another place
     python -I scripts/bowline.py memory status [--repo <path>]
     python -I scripts/bowline.py memory push [--repo <path>] [--hook]        what the hook runs after every reply
     python -I scripts/bowline.py memory losses [--repo <path>] [--meant <commit>]   lines one session added and another removed
@@ -14,6 +15,20 @@ installs a hook for this machine in <config>/settings.json that runs `memory pus
 when a session ends (SessionEnd), with the absolute path of the interpreter that ran setup, so the name of Python on
 this machine does not matter. The bowline plugin's own hooks.json does the same for every project once the plugin is
 installed; pass --no-hook then.
+
+The remote is a repository of the person's own, or, with --branch, any remote and the repository's own among them: the
+backup is then a branch that only the notes use, which shares no commit with the code. The memory folder stays where
+Claude Code keeps it, outside the working tree, with its own git folder; only where it pushes to changes, so no
+checkout, no pull request and no branch of the code holds a note. Everyone who can read that remote can read the
+notes there. Without --branch the repository's own remote is refused: a clone of it would put the project into the
+memory folder, and the next backup would commit the notes onto the project's branch. A branch that holds the code is
+refused too, and a clone that turns out to hold the repository's own history is removed again.
+
+move sends the backup, with its whole history, to another place and ties the folder to it: out of the repository's
+remote into a repository of its own, or into the repository's remote with --branch. The history of the notes stands
+alone, so one push carries all of it. move commits what waits, pushes to the new place first, and changes the
+folder's remote and branch only when that push went through; it never writes over a branch that holds other commits,
+and it never deletes the old place, which keeps the notes as they were until the person removes it.
 
 push commits what changed as "Memory as of <date>" and pushes when the branch is ahead; with --hook it prints nothing
 and always exits 0, so a failed push never interrupts a session. A project whose memory folder is not a git
@@ -40,6 +55,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 
@@ -48,23 +64,26 @@ import common  # noqa: E402
 
 HOOK_MARKS = ("bowline", "push-memory")
 SESSION_LINE = "Session: "
+BRANCH_HINT = "bowline-memory/<your name>"
+READERS = "Everyone who can read that repository can read the notes there, and the plans kept beside them."
 
 
-def git(folder, *args, capture=False):
+def git(folder, *args, capture=False, seconds=60):
     try:
         result = subprocess.run([common.git_program(), "-C", folder, *args], stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
                                 stderr=subprocess.PIPE if capture else subprocess.DEVNULL, stdin=subprocess.DEVNULL,
-                                timeout=common.timeout_for(60))
+                                timeout=common.timeout_for(seconds))
     except subprocess.TimeoutExpired:
         common.timed_out()                  # the doctor's hooks read the backup's state within their budget
         raise
     return (result.returncode, result.stdout.decode("utf-8", "replace") if capture else "")
 
 
-def git_said(folder, *args):
-    """Runs git and returns its exit code and what it said on standard error, for a failure a person has to understand."""
+def git_said(folder, *args, seconds=60):
+    """Runs git and returns its exit code and what it said on standard error, for a failure a person has to understand.
+    seconds is None for a clone or a first push, which take as long as the notes are many."""
     result = subprocess.run(["git", "-C", folder, *args], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                            stdin=subprocess.DEVNULL, timeout=60)
+                            stdin=subprocess.DEVNULL, timeout=seconds)
     return result.returncode, result.stderr.decode("utf-8", "replace").strip()
 
 
@@ -72,11 +91,32 @@ def folder_has_files(folder):
     return os.path.isdir(folder) and any(os.scandir(folder))
 
 
-def remote_has_commits(remote):
+def remote_heads(remote):
+    """The branches a remote holds, each with the commit it stands on. Stops when the remote cannot be reached."""
     code, out = git(".", "ls-remote", "--heads", remote, capture=True)
     if code != 0:
         raise SystemExit(f"bowline memory: the remote {remote} could not be reached.")
-    return bool(out.strip())
+    heads = {}
+    for line in out.splitlines():
+        commit, _, ref = line.partition("\t")
+        if ref.startswith("refs/heads/"):
+            heads[ref[len("refs/heads/"):].strip()] = commit.strip()
+    return heads
+
+
+def default_branch(remote):
+    """The branch a repository of its own keeps the notes on when the person names none: the one the remote's HEAD
+    names, and main for a remote that says nothing, as an empty one does."""
+    code, out = git(".", "ls-remote", "--symref", remote, "HEAD", capture=True)
+    for line in out.splitlines() if code == 0 else []:
+        if line.startswith("ref: refs/heads/"):
+            return line.split("\t")[0][len("ref: refs/heads/"):].strip() or "main"
+    return "main"
+
+
+def check_branch(branch):
+    if branch is not None and (branch.startswith("-") or git(".", "check-ref-format", "--branch", branch)[0] != 0):
+        raise SystemExit(f"bowline memory: \"{branch}\" is not a name git takes for a branch.")
 
 
 def memory_for(repo_path):
@@ -84,32 +124,172 @@ def memory_for(repo_path):
     return checkout, common.memory_folder(checkout)
 
 
-def tie(memory, remote, dry_run):
+def place(address):
+    """One spelling for a remote's address, so that two spellings of one place compare equal: a folder as its real
+    path, and a URL as host/path in small letters, without the scheme, the user, the port, a closing slash and a
+    closing .git. git@github.com:me/notes.git and https://github.com/me/notes are then the same place."""
+    text = (address or "").strip()
+    if not text:
+        return ""
+    local = bool(re.match(r"^([A-Za-z]:[\\/]|[\\/.~])", text)) or os.path.exists(text)
+    if text.lower().startswith("file://"):
+        text, local = text[7:], True
+        if re.match(r"^/[A-Za-z]:[\\/]", text):
+            text = text[1:]                             # file:///C:/notes.git names C:/notes.git
+    if local:
+        return os.path.normcase(os.path.realpath(os.path.expanduser(text)))
+    found = (re.match(r"^[A-Za-z][A-Za-z0-9+.-]*://(?:[^@/]*@)?([^/:]+)(?::\d+)?/(.*)$", text)
+             or re.match(r"^(?:[^@/:]*@)?([^/:]+):(.*)$", text))
+    if not found:
+        return text
+    path = found.group(2).strip("/")
+    path = path[:-4] if path.lower().endswith(".git") else path
+    return (found.group(1) + "/" + path.strip("/")).lower()
+
+
+def own_remotes(checkout):
+    """The addresses of the repository's own remotes, for fetching and for pushing, as git itself would use them; none
+    for a folder that is no repository."""
+    code, out = git(checkout, "remote", "-v", capture=True)
+    found = []
+    for line in out.splitlines() if code == 0 else []:
+        address = line.partition("\t")[2].rsplit(" (", 1)[0].strip()
+        if address and address not in found:
+            found.append(address)
+    return found
+
+
+def is_own_remote(checkout, remote):
+    return place(remote) in [place(address) for address in own_remotes(checkout)]
+
+
+def related(checkout, commit):
+    """Whether a commit shares history with what the repository has checked out: True or False, and None when the
+    repository does not hold the commit, when the folder is no repository, or when git did not answer in time. A
+    branch of notes shares no commit with the code, although a fetch of the repository's remote brings it along; so
+    holding the commit says nothing, and sharing history with the code says it is the code."""
+    try:
+        if not commit or git(checkout, "cat-file", "-e", commit + "^{commit}")[0] != 0:
+            return None
+        code = git(checkout, "merge-base", commit, "HEAD", seconds=600)[0]
+    except subprocess.TimeoutExpired:
+        return None
+    return True if code == 0 else False if code == 1 else None
+
+
+def the_projects_own(checkout, remote, branch, heads):
+    """Whether the place named for the backup holds the repository's own code: True, False, or None when only a clone
+    can tell. Without a branch, the place is the repository's own when the address is one of its remotes. With one,
+    it is the code's when the commit the branch stands on there, or a branch of that name the repository itself has,
+    shares history with what is checked out; a branch that is not there yet holds nothing."""
+    if not branch:
+        return True if is_own_remote(checkout, remote) else None
+    tip = heads.get(branch)
+    code, out = git(checkout, "for-each-ref", "--format=%(objectname)", "refs/heads/" + branch, "refs/remotes/*/" + branch, capture=True)
+    verdicts = [related(checkout, commit) for commit in ([tip] if tip else []) + (out.split() if code == 0 else [])]
+    if True in verdicts:
+        return True
+    return False if not tip or verdicts[0] is False else None
+
+
+def holds_the_projects_history(memory, checkout):
+    """Whether what a clone brought into the memory folder is the repository's own history: one of its first commits
+    is an ancestor of what the repository has checked out. The first commit of a backup of notes never is."""
+    try:
+        code, out = git(memory, "rev-list", "--max-parents=0", "HEAD", capture=True, seconds=600)
+        return any(git(checkout, "merge-base", "--is-ancestor", root, "HEAD", seconds=600)[0] == 0
+                   for root in (out.split() if code == 0 else [])[:10])
+    except subprocess.TimeoutExpired:
+        return False
+
+
+def no_place_for_notes(command, checkout, remote, branch):
+    """What a person is told when the place they named holds the repository's own code."""
+    if branch:
+        return (f"bowline memory: the branch {branch} of {remote}\n"
+                f"holds the commits of this repository itself, {checkout}, so it is no place for the notes.\n"
+                f"Name a branch that only the notes use, such as {BRANCH_HINT}.")
+    return (f"bowline memory: {remote}\n"
+            f"holds this repository itself, {checkout}.\n"
+            "Without a branch of their own there, the notes would go onto the project's own branch. For a backup\n"
+            "inside this repository's remote, name a branch that only the notes use:\n"
+            f"  bowline memory {command} {remote} --branch {BRANCH_HINT}\n"
+            f"{READERS}\n"
+            "To keep the notes to yourself, name a private repository of your own instead.")
+
+
+def remove_folder(path):
+    """Removes a folder bowline made a moment ago, with everything in it, and returns whether it is gone. git writes
+    its object files read-only and Windows does not remove a read-only file, so a file that is refused is made
+    writable and removed again."""
+    def writable_and_again(function, target, problem):
+        try:
+            os.chmod(target, stat.S_IWRITE)
+            function(target)
+        except OSError:
+            pass
+    # onerror is deprecated since Python 3.12, which has onexc in its place; Python 3.8 to 3.11 know only onerror.
+    shutil.rmtree(path, **{"onexc" if sys.version_info >= (3, 12) else "onerror": writable_and_again})
+    return not os.path.lexists(path)
+
+
+def tie(memory, remote, dry_run, branch=None, checkout=None, command="setup"):
     if os.path.isdir(os.path.join(memory, ".git")):
-        print(f"memory: {memory} is already a git repository; left alone.")
+        print(f"memory: {memory} is already a git repository; left alone. To send its backup to another place: "
+              "bowline memory move <remote> [--branch <name>].")
         return
+    check_branch(branch)
+    heads = remote_heads(remote)
+    own = the_projects_own(checkout, remote, branch, heads) if checkout else False
+    if own:
+        raise SystemExit(no_place_for_notes(command, checkout, remote, branch))
+    where = f"the branch {branch} of {remote}" if branch else remote
+    there = branch in heads if branch else bool(heads)
+    if checkout and is_own_remote(checkout, remote):
+        print(f"memory: {remote} is this repository's own remote. {READERS}")
     if not folder_has_files(memory):
-        print(f"memory: cloning {remote} into {memory}")
+        if branch and not there:
+            if command == "restore":
+                raise SystemExit(f"bowline memory: {remote} has no branch {branch}, so there are no notes to bring back from it.")
+            print(f"memory: {memory} holds no notes yet and {remote} has no branch {branch}; initializing git, and the "
+                  "first backup makes the branch")
+            if not dry_run:
+                os.makedirs(memory, exist_ok=True)
+                for args in (("init", "-q", "-b", branch), ("remote", "add", "-t", branch, "origin", remote)):
+                    code, said = git_said(memory, *args)
+                    if code != 0:
+                        raise SystemExit(f"bowline memory: git {' '.join(args)} failed: {said}")
+            return
+        print(f"memory: cloning {where} into {memory}")
         if not dry_run:
             os.makedirs(os.path.dirname(memory), exist_ok=True)
             if os.path.isdir(memory):
                 os.rmdir(memory)
-            code, out = git(".", "clone", "-q", remote, memory, capture=True)
+            code, said = git_said(".", "clone", "-q", *(("--single-branch", "--branch", branch) if branch else ()), remote, memory,
+                                  seconds=None)
             if code != 0:
-                raise SystemExit("bowline memory: the clone failed: " + out.strip())
+                raise SystemExit("bowline memory: the clone failed: " + said)
+            # The folder was missing or empty a moment ago, so removing what the clone made puts it back as it was.
+            if own is None and checkout and holds_the_projects_history(memory, checkout):
+                gone = remove_folder(memory)
+                raise SystemExit(no_place_for_notes(command, checkout, remote, branch) + "\n"
+                                 + ("The clone was removed again; nothing else was changed." if gone else
+                                    f"The clone could not be removed: delete {memory} yourself before you go on."))
         return
-    if remote_has_commits(remote):
+    if there:
         raise SystemExit(
-            f"bowline memory: {memory} already holds notes and {remote} already holds commits. Merge them by hand: move the\n"
-            "notes aside, clone the remote into the folder, copy the notes back, then commit and push.")
-    print(f"memory: {memory} holds notes and the remote is empty; initializing git and pushing the first backup")
+            f"bowline memory: {memory} already holds notes and {where} already holds commits. Merge them by hand: move the\n"
+            "notes aside, run this again so that the folder is cloned, copy the notes back, then: bowline memory push.")
+    print(f"memory: {memory} holds notes and " + (f"{remote} has no branch {branch} yet" if branch else "the remote is empty")
+          + "; initializing git and pushing the first backup")
     if dry_run:
         return
-    for args in (("init", "-q", "-b", "main"), ("add", "-A"), ("commit", "-q", "-m", "The memory folder, first backup"),
-                 ("remote", "add", "origin", remote), ("push", "-q", "-u", "origin", "main")):
-        code, out = git(memory, *args, capture=True)
+    name = branch or "main"
+    for args in (("init", "-q", "-b", name), ("add", "-A"), ("commit", "-q", "-m", "The memory folder, first backup"),
+                 ("remote", "add", *(("-t", name) if branch else ()), "origin", remote), ("push", "-q", "-u", "origin", name)):
+        code, said = git_said(memory, *args, seconds=None)
         if code != 0:
-            raise SystemExit(f"bowline memory: git {' '.join(args)} failed: {out.strip()}")
+            raise SystemExit(f"bowline memory: git {' '.join(args)} failed: {said}")
 
 
 def hook_entry(python, bowline_py):
@@ -171,7 +351,8 @@ def do_setup(options, words):
             "Start Claude Code once inside the repository, then run this again.")
     print(f"{'repository' if common.repo_root(checkout) else 'folder'}: {checkout}")
     print(f"memory folder: {memory}")
-    tie(memory, options.remote, options.dry_run)
+    tie(memory, options.remote, options.dry_run, branch=options.branch, checkout=checkout if common.repo_root(checkout) else None,
+        command=options.command)
     if options.no_hook:
         print("hook: not installed (--no-hook); the bowline plugin's own hook pushes when it is installed.")
     else:
@@ -235,13 +416,108 @@ def do_status(options):
         print("backup: none. Run: bowline memory setup <private remote>")
         return 1
     _, remote = git(memory, "remote", "get-url", "origin", capture=True)
+    _, branch = git(memory, "symbolic-ref", "--short", "-q", "HEAD", capture=True)
     _, last = git(memory, "log", "-1", "--no-show-signature", "--format=%ci %s", capture=True)
     notes, commits, since = waiting(memory)
     print(f"remote: {remote.strip() or 'none'}")
+    # Where the backup goes says who can read it: a branch in the repository's own remote is read by all who read the code.
+    print(f"branch: {branch.strip() or 'none'}"
+          + (f", in this repository's own remote. {READERS}" if remote.strip() and is_own_remote(checkout, remote) else ""))
     print(f"last commit: {last.strip() or 'none'}")
     print(f"not yet pushed: {commits} commit(s); uncommitted changes: {notes} file(s)"
           + (f"; the oldest change waits since {stamp(since)}" if since is not None else ""))
     print(f"hook on this machine: {'installed' if hook_installed() else 'not installed (the plugin hook may cover it)'}")
+    return 0
+
+
+def commit_notes(memory, session=""):
+    """Commits what the notes changed since the last backup, under the time of now, and returns whether anything had.
+    The message names the session whose reply the commit follows, when there is one."""
+    git(memory, "add", "-A")
+    if git(memory, "diff", "--cached", "--quiet")[0] == 0:
+        return False
+    now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+    git(memory, "commit", "-q", "-m", "Memory as of " + now, *(["-m", SESSION_LINE + session] if session else []))
+    return True
+
+
+def do_move(options):
+    repo = options.repo or os.getcwd()
+    checkout, memory = memory_for(repo)
+    if not os.path.isdir(os.path.join(memory, ".git")):
+        raise SystemExit(f"bowline memory: {memory} has no backup to move. Set one up first: "
+                         "bowline memory setup <remote> [--branch <name>].")
+    remote = options.remote
+    check_branch(options.branch)
+    heads = remote_heads(remote)
+    project = checkout if common.repo_root(checkout) else None
+    target = options.branch or default_branch(remote)
+    # A push never writes over a branch, so the code is safe either way; the words here say why the place is wrong.
+    own = the_projects_own(project, remote, options.branch, heads) if project else False
+    if own is None and not options.branch:
+        own = related(project, heads.get(target))       # a mirror of the repository under another address
+    if own:
+        raise SystemExit(no_place_for_notes("move", checkout, remote, options.branch))
+    _, old_remote = git(memory, "remote", "get-url", "origin", capture=True)
+    _, old_branch = git(memory, "symbolic-ref", "--short", "-q", "HEAD", capture=True)
+    old_remote, old_branch = old_remote.strip(), old_branch.strip()
+    if not old_branch:
+        raise SystemExit(f"bowline memory: the memory folder {memory} is on no branch, so there is no history to move. "
+                         f"Put it on one first: git -C \"{memory}\" switch <branch>.")
+    print(f"memory folder: {memory}")
+    print(f"from: {old_remote or 'no remote'}, the branch {old_branch}")
+    print(f"to: {remote}, the branch {target}")
+    if old_remote and place(old_remote) == place(remote) and old_branch == target:
+        print("bowline memory: the backup goes there already; nothing to move.")
+        return 0
+    has_commits = git(memory, "rev-parse", "--verify", "-q", "HEAD")[0] == 0
+    tip = heads.get(target)
+    if tip and (not has_commits or git(memory, "merge-base", "--is-ancestor", tip, "HEAD")[0] != 0):
+        raise SystemExit(f"bowline memory: the branch {target} of {remote} already holds other commits, and bowline never writes\n"
+                         "over a branch. Name a branch that holds nothing with --branch, or merge the two by hand.")
+    if old_branch != target and git(memory, "rev-parse", "--verify", "-q", "refs/heads/" + target)[0] == 0:
+        raise SystemExit(f"bowline memory: the memory folder already has a branch {target} of its own beside {old_branch}; "
+                         f"remove or rename it first: git -C \"{memory}\" branch -m {target} <another name>.")
+    if options.dry_run:
+        print("dry run: nothing was changed. The move commits what waits, pushes the whole history to the new place, and "
+              "only then ties the folder to it.")
+        return 0
+    commit_notes(memory)
+    has_commits = git(memory, "rev-parse", "--verify", "-q", "HEAD")[0] == 0
+    if has_commits:
+        code, said = git_said(memory, "push", "-q", remote, "HEAD:refs/heads/" + target, seconds=None)
+        if code != 0:
+            raise SystemExit(f"bowline memory: the push to {remote} failed, so nothing was moved and the backup still goes to "
+                             f"{old_remote or 'no remote'}. git said: {said or 'nothing'}")
+    # Only now the folder's own settings: its branch carries the name it has in the new place, because a plain
+    # `git push` refuses a branch whose name differs from its upstream's, and its remote fetches that one branch, so
+    # that a fetch in the memory folder never brings the code of a repository the notes are a branch of.
+    steps = [("branch", "-m", target) if has_commits else ("symbolic-ref", "HEAD", "refs/heads/" + target)] if old_branch != target else []
+    steps.append(("remote", "set-url", "origin", remote) if old_remote else ("remote", "add", "origin", remote))
+    steps.append(("config", "--replace-all", "remote.origin.fetch", f"+refs/heads/{target}:refs/remotes/origin/{target}"))
+    steps.append(("config", f"branch.{target}.remote", "origin"))
+    steps.append(("config", f"branch.{target}.merge", "refs/heads/" + target))
+    for args in steps:
+        code, said = git_said(memory, *args)
+        if code != 0:
+            raise SystemExit(f"bowline memory: the notes are in the new place, but git {' '.join(args)} failed in {memory}, so the "
+                             f"folder is not tied to it yet. git said: {said or 'nothing'}")
+    git(memory, "config", "--unset-all", "remote.origin.pushurl")           # a push address of the old place would win
+    _, stale = git(memory, "for-each-ref", "--format=%(refname)", "refs/remotes/origin", capture=True)
+    for ref in stale.split():
+        git(memory, "update-ref", "-d", ref)                                # what the old place held is not what this one holds
+    count = 0
+    if has_commits:
+        git(memory, "update-ref", f"refs/remotes/origin/{target}", "HEAD")   # what the push above put there
+        _, said = git(memory, "rev-list", "--count", "HEAD", capture=True)
+        count = int(said.strip() or 0)
+    print(f"moved: the backup now goes to {remote}, the branch {target}, with its whole history: "
+          f"{common.count(count, 'commit', 'commits')}.")
+    if is_own_remote(checkout, remote):
+        print(f"That is this repository's own remote. {READERS}")
+    if old_remote:
+        print(f"The old place keeps the notes as they were: {old_remote}, the branch {old_branch}. bowline never deletes it; "
+              "when the notes should no longer be there, remove that branch or that repository yourself.")
     return 0
 
 
@@ -276,12 +552,7 @@ def do_push(options):
         if not options.hook:
             print(f"bowline memory: {memory} is not a git repository; nothing to push.")
         return 0
-    git(memory, "add", "-A")
-    committed = False
-    if git(memory, "diff", "--cached", "--quiet")[0] != 0:
-        now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
-        git(memory, "commit", "-q", "-m", "Memory as of " + now, *(["-m", SESSION_LINE + session] if session else []))
-        committed = True
+    committed = commit_notes(memory, session)
     if git(memory, "rev-parse", "--verify", "-q", "HEAD")[0] != 0:
         return 0
     push = None
@@ -464,10 +735,16 @@ def main(argv=None):
     for name in ("setup", "restore"):
         p = sub.add_parser(name)
         p.add_argument("remote")
+        p.add_argument("--branch", metavar="NAME")
         p.add_argument("--repo")
         p.add_argument("--no-hook", action="store_true")
         p.add_argument("--python")
         p.add_argument("--dry-run", action="store_true")
+    p = sub.add_parser("move")
+    p.add_argument("remote")
+    p.add_argument("--branch", metavar="NAME")
+    p.add_argument("--repo")
+    p.add_argument("--dry-run", action="store_true")
     p = sub.add_parser("status")
     p.add_argument("--repo")
     p = sub.add_parser("push")
@@ -484,6 +761,8 @@ def main(argv=None):
             return 0 if options.hook else 2
     if options.command == "status":
         return do_status(options)
+    if options.command == "move":
+        return do_move(options)
     if options.command == "losses":
         return do_losses(options)
     words = "The notes are backed up." if options.command == "setup" else "The notes are back on this machine; start a session and type /memory to see them read."

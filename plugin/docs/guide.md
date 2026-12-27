@@ -120,7 +120,9 @@ flowchart TB
 ```
 
 The repository carries everything the project needs every contributor to know. The memory carries what is personal,
-and each person's goes to that person's private remote. Nothing personal is ever shared by copying a memory; what the
+and each person's goes to that person's private remote: a repository of their own, or, where one more repository is
+not wanted, a branch of their own in the repository's remote, which everyone who can read the repository can read
+too. `memory move` carries a backup from one to the other with its history. Nothing personal is ever shared by copying a memory; what the
 project needs is promoted into the repository, written for a contributor, by `/bowline:curate-memory`.
 
 ### When a CLAUDE.md outgrows its limit, with autosplit on

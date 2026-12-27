@@ -4,6 +4,26 @@ Every version names the date its facts were last checked against the Claude Code
 bowline measures against are Claude Code's, not bowline's. When a limit moves, `plugin/defaults.json` and
 `plugin/docs/facts.md` change together and the entry here says which.
 
+## Unreleased
+
+- **The memory's backup may be a branch of its own in the repository's remote.** `memory setup <remote> --branch
+  <name>`, and `memory restore` with the same on a new machine, tie the memory folder to a branch that only the notes
+  use and that shares no commit with the code. The folder stays outside the working tree, so no checkout, no pull
+  request and no branch of the code holds a note, and a clone of that branch alone does not download the code. It is
+  for a place where one more repository is not wanted, a monorepo above all. Everyone who can read the repository can
+  read the notes there, and the plans kept beside them; `setup`, `move` and `status` say so.
+- **`memory move <remote> [--branch <name>]` sends the backup to another place with its whole history**: out to a
+  repository of its own, or into a branch of the repository's remote. It commits what waits, pushes to the new place,
+  and only then ties the folder to it, so a push that fails changes nothing. It never writes over a branch that holds
+  other commits, and it leaves the old place as it was. `--dry-run` says what it would do.
+- **The repository's own remote is refused without a branch.** Until now `memory setup` given the project's own
+  remote, with an empty memory folder, cloned the whole project into the memory folder and said the notes were backed
+  up, and the next backup committed the notes onto the project's `main` and pushed it. Now it stops and says how to
+  name a branch. A branch that holds the code is refused too, and a clone that turns out to hold the repository's own
+  history, as from a copy of it under another address, is removed again.
+- `memory status` names the backup's branch. `plugin/PRIVACY.md` says who can read a backup in the repository's own
+  remote. No hook or setting is new, and no Claude Code limit moved; `docs/facts.md` is unchanged.
+
 ## 0.25.2 (2026-12-12)
 
 A session's start keeps to its ten seconds on a cold or busy disk, where it was always cut short: it gives the walk

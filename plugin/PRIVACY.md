@@ -17,7 +17,10 @@ Two features send data off your machine. Each one is off until you turn it on.
 - **The memory backup.** Once you run `/bowline:memory-backup` with a git remote of your choosing, the plugin's hooks
   push Claude Code's memory folder for the repository to that remote with git, after every reply and when a session
   ends. Nothing is pushed before you set it up, and `memory status` shows where the backup goes. Use a private
-  repository, because the memory can hold personal data (see below).
+  repository, because the memory can hold personal data (see below). The remote may also be the repository's own,
+  with a branch that only the notes use (`--branch`): everyone who can read that repository can then read the notes,
+  and the plans kept beside them, and a fetch brings that branch to every clone. `memory move` sends the backup to
+  another place and leaves the old one as it was, so the notes stay there until you remove that branch or repository.
 - **Autosplit.** When a repository turns `autosplit` on in its `.claude/bowline.json`, bowline starts a headless Claude
   Code session on your machine to prepare the split of a `CLAUDE.md` that outgrew the limits. That session works like
   any Claude Code session: it signs in as you, and what it reads of the repository goes to Anthropic. It never starts
