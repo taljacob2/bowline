@@ -2908,7 +2908,9 @@ and `memory status` each say who can read the notes when the place is the reposi
 **Who chose.** The person chose the branch of its own, the move both ways, the guard, and no subtree. The session
 chose the words `--branch` and `move`, the name the messages suggest (`bowline-memory/<your name>`), the branch a move
 without `--branch` goes to, that the old place is never deleted, the fetch of one branch, and the removal of a clone
-that holds the code; the person has not ruled on them.
+that holds the code; the person has not ruled on them. Asked whether to commit the round and push it to main, the
+person answered "Commit and push" (2026-12-27); asked whether to release it as 0.26.0, a new command, they answered
+"Release 0.26.0" (2027-01-01).
 
 **What was checked.** Twelve tests on scratch repositories (`tests/test_memory_branch.py`), each of which fails on
 0.25.2's scripts; the sixteen tests of the backup as it was pass unchanged. Not checked: a real host and its branch

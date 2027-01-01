@@ -3,7 +3,8 @@
 This page says what the bowline plugin reads, writes and sends, for anyone who installs it. It applies from bowline
 0.6.2 on; what the crew reads and writes was added in 0.10.0, its check before an edit in 0.11.0, and the record of
 the hooks' own time and the copies of plans and notes in 0.23.0, and what the crew reads to say which sessions wait
-for you in 0.24.0; the same at a session's start, and what `bowline cost` reads, in 0.25.0.
+for you in 0.24.0; the same at a session's start, and what `bowline cost` reads, in 0.25.0; and the memory's backup
+as a branch in the repository's own remote in 0.26.0.
 
 ## Who is behind bowline, and what they receive
 

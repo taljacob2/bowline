@@ -4,7 +4,13 @@ Every version names the date its facts were last checked against the Claude Code
 bowline measures against are Claude Code's, not bowline's. When a limit moves, `plugin/defaults.json` and
 `plugin/docs/facts.md` change together and the entry here says which.
 
-## Unreleased
+## 0.26.0 (2027-01-01)
+
+The memory's backup may be a branch of its own in the repository's remote, for a place where one more repository is
+not wanted, and `memory move` carries a backup to another place with its whole history. `memory setup` given the
+project's own remote no longer clones the project into the memory folder. New: the command `memory move`, and the
+option `--branch` of `memory setup` and `memory restore`. No hook or setting is new, and no Claude Code limit moved;
+`docs/facts.md` is unchanged.
 
 - **The memory's backup may be a branch of its own in the repository's remote.** `memory setup <remote> --branch
   <name>`, and `memory restore` with the same on a new machine, tie the memory folder to a branch that only the notes
@@ -21,8 +27,8 @@ bowline measures against are Claude Code's, not bowline's. When a limit moves, `
   up, and the next backup committed the notes onto the project's `main` and pushed it. Now it stops and says how to
   name a branch. A branch that holds the code is refused too, and a clone that turns out to hold the repository's own
   history, as from a copy of it under another address, is removed again.
-- `memory status` names the backup's branch. `plugin/PRIVACY.md` says who can read a backup in the repository's own
-  remote. No hook or setting is new, and no Claude Code limit moved; `docs/facts.md` is unchanged.
+- `memory status` names the backup's branch, and `plugin/PRIVACY.md` says who can read a backup in the repository's
+  own remote.
 
 ## 0.25.2 (2026-12-12)
 
